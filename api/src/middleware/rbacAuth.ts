@@ -9,6 +9,7 @@ export type PermissionScope =
   | 'quote:read'
   | 'fund:write'
   | 'status:read'
+  | 'token:read'
   | 'offramp:write'
   | 'cex:read'
   | 'cex:withdraw'
@@ -330,6 +331,32 @@ export function updateApiKey(
   if (patch.rateLimit !== undefined) record.rateLimit = patch.rateLimit;
   record.updatedAt = Date.now();
   return true;
+}
+
+export function rotateApiKey(id: string, gracePeriodDays: number): { rawKey: string; record: ApiKeyRecord; expiresAt: number } | undefined {
+  const old = keyStore.get(id);
+  if (!old || old.revoked || (old.expiresAt !== null && old.expiresAt <= Date.now())) return undefined;
+  const rawKey = `cab_${crypto.randomBytes(32).toString('hex')}`;
+  const now = Date.now();
+  const record: ApiKeyRecord = {
+    ...old,
+    id: crypto.randomUUID(),
+    keyHash: hashKey(rawKey),
+    createdAt: now,
+    updatedAt: now,
+    lastUsedAt: null,
+    expiresAt: null,
+    revoked: false,
+    signingSecret: crypto.randomBytes(32).toString('hex'),
+  };
+  const expiresAt = now + gracePeriodDays * 24 * 60 * 60 * 1000;
+  old.expiresAt = expiresAt;
+  old.updatedAt = now;
+  keyStore.set(record.id, record);
+  keyHashIndex.set(record.keyHash, record);
+  persistRecord(old);
+  persistRecord(record);
+  return { rawKey, record, expiresAt };
 }
 
 /**

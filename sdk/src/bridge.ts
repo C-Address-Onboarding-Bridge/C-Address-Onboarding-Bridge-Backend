@@ -20,6 +20,7 @@ import {
   Token,
   TokenMetadata,
   TokenMetadataParams,
+  AssetInfo,
   Transaction,
   TransactionFilters,
   AutoPaginateOptions,
@@ -35,10 +36,25 @@ import {
   BridgeError,
   ServerError,
   ValidationError,
+  RateLimitError,
 } from "./errors.js";
 import { PaginationHelper } from "./pagination.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
+export const DEFAULT_CLOCK_SKEW_TOLERANCE_MS = 300_000;
+
+export class ClockSkewTracker {
+  private offsetMs = 0;
+  constructor(private readonly toleranceMs = DEFAULT_CLOCK_SKEW_TOLERANCE_MS) {}
+  observeDateHeader(value: string | null | undefined): void {
+    if (!value) return;
+    const serverTime = Date.parse(value);
+    if (!Number.isFinite(serverTime)) return;
+    const offset = serverTime - Date.now();
+    if (Math.abs(offset) > this.toleranceMs) this.offsetMs = offset;
+  }
+  getOffsetMs(): number { return this.offsetMs; }
+}
 
 export type { BridgeClientConfig } from "./types.js";
 import type { BridgeClientConfig } from "./types.js";
@@ -68,6 +84,20 @@ function generateNonce(): string {
     .join("");
 }
 
+export async function buildSigningHeaders(
+  method: HttpMethod,
+  path: string,
+  bodyStr: string,
+  secret: string,
+  tracker?: ClockSkewTracker,
+): Promise<Record<string, string>> {
+  const timestamp = String(Date.now() + (tracker?.getOffsetMs() ?? 0));
+  const nonce = generateNonce();
+  const payload = `${method}.${path}..${bodyStr}.${timestamp}.${nonce}`;
+  const signature = await hmacSha256Hex(secret, payload);
+  return { 'X-Timestamp': timestamp, 'X-Nonce': nonce, 'X-Signature': `sha256=${signature}` };
+}
+
 // ─── BridgeClient ─────────────────────────────────────────────────────────────
 
 export class BridgeClient {
@@ -81,6 +111,7 @@ export class BridgeClient {
   private baseUrl: string;
   private apiKey?: string;
   private retryConfig: Required<NonNullable<BridgeClientConfig["retry"]>>;
+  private readonly clockSkewTracker = new ClockSkewTracker();
 
   constructor(config: BridgeClientConfig) {
     this.config = config;
@@ -119,8 +150,7 @@ export class BridgeClient {
     if (err instanceof DOMException && err.name === "AbortError") return false;
     if (err instanceof Error && err.name === "AbortError") return false;
     if (err instanceof BridgeError) return err.retryable;
-    // Non-bridge errors (network-level) are retryable
-    return true;
+    return err instanceof NetworkError;
   }
 
   private computeDelay(attempt: number): number {
@@ -133,14 +163,21 @@ export class BridgeClient {
   }
 
   private async buildSigningHeaders(
+    method: HttpMethod,
+    path: string,
+    params: RequestParams | undefined,
     bodyStr: string,
   ): Promise<Record<string, string>> {
     if (!this.config.signing?.enabled || !this.apiKey) return {};
 
-    const timestamp = String(Date.now());
+    const timestamp = String(Date.now() + this.clockSkewTracker.getOffsetMs());
     const nonce = generateNonce();
-    const payload = `${bodyStr}.${timestamp}.${nonce}`;
-    const signature = await hmacSha256Hex(this.apiKey, payload);
+    const query = params
+      ? Object.keys(params).sort().filter((key) => params[key] !== undefined && params[key] !== null)
+          .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(String(params[key]))}`).join('&')
+      : '';
+    const payload = `${method}.${path}.${query}.${bodyStr}.${timestamp}.${nonce}`;
+    const signature = await hmacSha256Hex(this.config.signing.secret ?? this.apiKey, payload);
 
     return {
       "X-Timestamp": timestamp,
@@ -160,6 +197,7 @@ export class BridgeClient {
     '/api/v1/offramp/transak',
     '/api/v1/cex/route',
     '/api/v1/fund',
+    '/api/v1/fund/prepare',
   ]);
 
   protected async request<T>(
@@ -183,7 +221,7 @@ export class BridgeClient {
     }
 
     const bodyStr = body ? JSON.stringify(body) : "";
-    const signingHeaders = await this.buildSigningHeaders(bodyStr);
+    const signingHeaders = await this.buildSigningHeaders(method, path, params, bodyStr);
 
     // For non-idempotent POST endpoints generate a stable key once per logical
     // request so that every retry carries the same key and the server can
@@ -211,6 +249,12 @@ export class BridgeClient {
 
     while (true) {
       const controller = new AbortController();
+      const externalSignal = options?.signal;
+      const abortFromCaller = () => controller.abort(externalSignal?.reason);
+      if (externalSignal) {
+        if (externalSignal.aborted) abortFromCaller();
+        else externalSignal.addEventListener('abort', abortFromCaller, { once: true });
+      }
       const abortTimeout = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
@@ -221,6 +265,15 @@ export class BridgeClient {
           signal: controller.signal,
         });
 
+        const responseDate = res.headers?.get?.('date');
+        if (responseDate && this.config.signing?.clockSkewToleranceMs) {
+          const serverTime = Date.parse(responseDate);
+          const offset = serverTime - Date.now();
+          if (Number.isFinite(serverTime) && Math.abs(offset) <= this.config.signing.clockSkewToleranceMs) {
+            this.clockSkewTracker.observeDateHeader(responseDate);
+          }
+        }
+
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
           const bridgeErr = parseHttpError(
@@ -230,8 +283,10 @@ export class BridgeClient {
             this.config.locale,
             res.headers?.get?.("retry-after"),
           );
+          const idempotencyHonored = res.headers?.get?.('x-idempotency-honoured') === 'true';
+          const safeToRetry = path !== '/api/v1/cex/route' || idempotencyHonored;
           if (
-            bridgeErr.retryable &&
+            bridgeErr.retryable && safeToRetry &&
             attempt < this.retryConfig.maxRetries &&
             Date.now() - startedAt < this.retryConfig.retryBudgetMs
           ) {
@@ -239,7 +294,10 @@ export class BridgeClient {
             this.retryConfig.logger.debug?.(
               `retrying ${method} ${path} attempt ${attempt} after ${res.status}`,
             );
-            await this.delay(this.computeDelay(attempt - 1));
+            const retryDelay = bridgeErr instanceof RateLimitError && bridgeErr.retryAfterMs !== undefined
+              ? bridgeErr.retryAfterMs
+              : this.computeDelay(attempt - 1);
+            await this.delay(retryDelay);
             continue;
           }
           throw bridgeErr;
@@ -262,7 +320,16 @@ export class BridgeClient {
           (error instanceof DOMException || error instanceof Error) &&
           error.name === "AbortError"
         ) {
-          throw new TimeoutError(`${method} ${path}`, timeoutMs, { locale: this.config.locale });
+          const timeoutError = new TimeoutError(`${method} ${path}`, timeoutMs, {
+            locale: this.config.locale,
+            retryable: method !== 'POST' || Boolean(resolvedIdempotencyKey),
+          });
+          if (this.shouldRetry(timeoutError) && attempt < this.retryConfig.maxRetries && Date.now() - startedAt < this.retryConfig.retryBudgetMs) {
+            attempt += 1;
+            await this.delay(this.computeDelay(attempt - 1));
+            continue;
+          }
+          throw timeoutError;
         }
         // Re-wrap network failures
         if (
@@ -299,6 +366,7 @@ export class BridgeClient {
         throw error;
       } finally {
         clearTimeout(abortTimeout);
+        externalSignal?.removeEventListener('abort', abortFromCaller);
       }
     }
   }
@@ -345,7 +413,7 @@ export class BridgeClient {
     return this.request<PaginatedResponse<T>>('GET', path, undefined, queryParams);
   }
 
-   async getQuote(params: QuoteParams): Promise<Quote> {
+   async getQuote(params: QuoteParams, options?: RequestOptions): Promise<Quote> {
         // Resolve token for cache key and API serialization
     const token = params.token;
     const sourceAssetForApi = token ? tokenToSourceAsset(token) : params.sourceAsset;
@@ -363,7 +431,7 @@ export class BridgeClient {
               sourceAsset: sourceAssetForApi,
               amount: params.amount,
               targetAddress: params.targetAddress,
-            },
+            }, options,
           ),
         );
       }
@@ -372,7 +440,7 @@ export class BridgeClient {
 
     const startedAt = Date.now();
     try {
-      const result = await this.request<Quote>(
+      const rawResult = await this.request<Quote & { fee?: string; rebateBps?: number }>(
         "GET",
         "/api/v1/quote",
         undefined,
@@ -380,8 +448,16 @@ export class BridgeClient {
           sourceAsset: sourceAssetForApi,
           amount: params.amount,
           targetAddress: params.targetAddress,
-        },
+        }, options,
       );
+      const fee = rawResult.fee ?? rawResult.estimatedFee ?? '0';
+      const result: Quote = {
+        ...rawResult,
+        fee,
+        estimatedFee: rawResult.estimatedFee ?? fee,
+        expectedReceive: rawResult.expectedReceive ?? (BigInt(params.amount) - BigInt(fee)).toString(),
+        rate: rawResult.rate ?? '1.0',
+      };
       this.cache.set(
         cacheKey,
         result,
@@ -439,6 +515,11 @@ export class BridgeClient {
     }
   }
 
+  async listAssets(options?: RequestOptions): Promise<AssetInfo[]> {
+    const result = await this.request<{ data: AssetInfo[] }>('GET', '/api/v1/assets', undefined, undefined, options);
+    return result.data;
+  }
+
   async submitSignedXdr(
     params: FundWithXdrParams,
     options?: RequestOptions,
@@ -453,12 +534,10 @@ export class BridgeClient {
     );
   }
 
-   async prepareFundingTransaction(
-    params: FundParams,
-  ): Promise<FundingPrepareResult> {
+   async prepareFundingTransaction(params: FundParams, options?: RequestOptions): Promise<FundingPrepareResult> {
     // Resolve token with backward compatibility: prefer explicit token, fall back to legacy tokenAddress
     const token = params.token ?? tokenFromLegacy(params.tokenAddress);
-    const tokenAddressForApi = isSacToken(token) ? token.contractId : params.tokenAddress;
+    const tokenAddressForApi = isSacToken(token) ? token.contractId : 'native';
 
     return this.request<FundingPrepareResult>("POST", "/api/v1/fund/prepare", {
       sourceAddress: params.sourceAddress,
@@ -466,10 +545,10 @@ export class BridgeClient {
       tokenAddress: tokenAddressForApi,
       amount: params.amount,
       memo: params.memo || "",
-    });
+    }, undefined, options, options?.idempotencyKey);
   }
 
-  async getStatus(txHash: string): Promise<TransactionStatus> {
+  async getStatus(txHash: string, options?: RequestOptions): Promise<TransactionStatus> {
     if (!txHash || typeof txHash !== 'string' || txHash.trim().length === 0) {
       throw new ValidationError('txHash must be a non-empty string');
     }
@@ -481,9 +560,16 @@ export class BridgeClient {
         this.triggerBackgroundRefresh(cacheKey, "status", () =>
           this.request<TransactionStatus>(
             "GET",
-            `/api/v1/status/${encodeURIComponent(txHash)}`,
+            `/api/v1/status/${encodeURIComponent(txHash)}`, undefined, undefined, options,
           ),
         );
+        if (cached.value.status === 'pending') {
+          const fresh = await this.request<TransactionStatus>(
+            'GET', `/api/v1/status/${encodeURIComponent(txHash)}`, undefined, undefined, options,
+          );
+          this.cache.set(cacheKey, fresh, this.getTtl('status'), this.shouldUseStaleWhileRevalidate());
+          return fresh;
+        }
       }
       return cached.value;
     }
@@ -492,7 +578,7 @@ export class BridgeClient {
     try {
       const result = await this.request<TransactionStatus>(
         "GET",
-        `/api/v1/status/${encodeURIComponent(txHash)}`,
+        `/api/v1/status/${encodeURIComponent(txHash)}`, undefined, undefined, options,
       );
       this.cache.set(
         cacheKey,
@@ -727,6 +813,7 @@ export class BridgeClient {
     // Check Connectivity
     if (options?.checkConnectivity !== false) {
       const start = Date.now();
+      this.cache.invalidate('health');
       try {
         await this.health();
         const latency = Date.now() - start;

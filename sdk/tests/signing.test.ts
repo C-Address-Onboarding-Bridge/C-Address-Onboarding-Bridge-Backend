@@ -24,7 +24,7 @@ describe('ClockSkewTracker', () => {
 
     expect(tracker.getOffsetMs()).toBe(600_000);
 
-    const headers = buildSigningHeaders('GET', '/v1/health', '', 'secret', tracker);
+    const headers = await buildSigningHeaders('GET', '/v1/health', '', 'secret', tracker);
     expect(headers['X-Timestamp']).toBe(String(Date.parse('2024-01-01T00:10:00.000Z')));
   });
 
@@ -49,7 +49,7 @@ describe('ClockSkewTracker', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2024-01-01T00:00:00.000Z'));
 
-    const headers = buildSigningHeaders('GET', '/v1/health', '', 'secret');
+    const headers = await buildSigningHeaders('GET', '/v1/health', '', 'secret');
     expect(headers['X-Timestamp']).toBe(String(Date.now()));
   });
 });

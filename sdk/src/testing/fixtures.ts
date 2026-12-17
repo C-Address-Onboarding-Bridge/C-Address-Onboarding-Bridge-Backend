@@ -128,8 +128,8 @@ export const fixtures = {
   },
 
   /** Standard API error body shape, matching what the real API returns. */
-  apiError(message: string, code?: string): { message: string; code?: string } {
-    return code !== undefined ? { message, code } : { message };
+  apiError(message: string, code = 'internal_error'): { error: string; message: string } {
+    return { error: code, message };
   },
 
     token(overrides?: Partial<Token>): Token {
