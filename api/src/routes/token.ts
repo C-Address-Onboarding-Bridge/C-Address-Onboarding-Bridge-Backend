@@ -1,7 +1,19 @@
 import { Router, Request, Response } from 'express';
 import { logger } from '../logger';
+import { StrKey } from '@stellar/stellar-sdk';
+import { sorobanService, SorobanRpcError, TokenMetadataNotFoundError } from '../services/soroban';
 
 const router = Router();
+let assetsCache: { value: unknown; expiresAt: number } | undefined;
+
+router.get('/assets', (_req: Request, res: Response) => {
+  if (assetsCache && assetsCache.expiresAt > Date.now()) return res.json(assetsCache.value);
+  let configured: unknown[] = [];
+  try { configured = JSON.parse(process.env.SUPPORTED_ASSETS_JSON ?? '[]') as unknown[]; } catch { configured = []; }
+  const value = { data: [{ symbol: 'XLM', decimals: 7, minimumAmount: '1', status: 'active', contractId: 'native' }, ...configured] };
+  assetsCache = { value, expiresAt: Date.now() + 30_000 };
+  return res.json(value);
+});
 
 /**
  * Issue #672: GET /api/v1/token/:contractId/metadata
@@ -26,21 +38,13 @@ router.get(
         });
       }
 
-      // For SAC tokens, in production this would query the contract
-      // via RPC/Soroban and cache the results. For now, return a
-      // placeholder that mirrors the SDK's fallback structure.
-      // TODO: implement actual token contract metadata queries
-      return res.json({
-        decimals: 6,
-        name: 'Unknown Token',
-        symbol: 'UNKNOWN',
-      });
+      if (!StrKey.isValidContract(contractId)) return res.status(400).json({ error: 'invalid_contract_id' });
+      return res.json(await sorobanService.getTokenMetadata(contractId));
     } catch (error) {
+      if (error instanceof TokenMetadataNotFoundError) return res.status(404).json({ error: 'token_not_found' });
+      if (error instanceof SorobanRpcError) return res.status(503).json({ error: 'rpc_unavailable' });
       logger.error('Failed to fetch token metadata', { contractId, error });
-      res.status(500).json({
-        success: false,
-        error: 'Failed to fetch token metadata',
-      });
+      res.status(500).json({ error: 'internal_server_error' });
     }
   }
 );

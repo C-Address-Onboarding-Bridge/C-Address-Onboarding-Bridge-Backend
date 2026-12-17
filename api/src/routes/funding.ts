@@ -9,6 +9,8 @@ import { fundEndpointRateLimit, fundAbuseDetectionMiddleware } from '../middlewa
 import { recordFundingMetrics } from '../services/metrics';
 import { XdrValidationError, checkSize } from '../services/xdrValidator';
 import { enqueueAudit, enqueueFundingMetrics } from '../services/asyncPipeline';
+import { config } from '../config';
+import crypto from 'crypto';
 
 /** Express router for funding endpoints. Mounted at `/api/v1/fund`. */
 export const fundingRouter = Router();
@@ -40,12 +42,25 @@ function submissionHttpStatus(status: string): number {
 const fundSchema = z.object({
   // Size is checked with checkSize() so oversized XDR returns XDR_TOO_LARGE.
   signedXdr: z.string().min(1, 'signed transaction XDR is required'),
+  quoteId: z.string().optional(),
 });
+
+function validQuoteId(quoteId: string, keyId: string): boolean {
+  const [encoded, signature] = quoteId.split('.');
+  if (!encoded || !signature) return false;
+  const secret = process.env.QUOTE_SIGNING_SECRET ?? process.env.REQUEST_SIGNING_SECRET ?? 'development-quote-secret';
+  const expected = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  if (signature !== expected) return false;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as { keyId?: string; expiresAt?: number };
+    return payload.keyId === keyId && typeof payload.expiresAt === 'number' && payload.expiresAt > Date.now();
+  } catch { return false; }
+}
 
 const fundPrepareSchema = z.object({
   sourceAddress: z.string().regex(STELLAR_ADDRESS_REGEX).refine(isValidStellarAddress, 'invalid source Stellar address'),
   targetAddress: z.string().regex(C_ADDRESS_REGEX).refine(isValidCAddress, 'invalid target C-address'),
-  tokenAddress: z.string().regex(C_ADDRESS_REGEX).refine(isValidCAddress, 'invalid token contract address'),
+  tokenAddress: z.union([z.literal('native'), z.string().regex(C_ADDRESS_REGEX).refine(isValidCAddress, 'invalid token contract address')]),
   amount: z.string().regex(/^\d+$/, 'amount must be an integer string (stroops)'),
   memo: z.string().max(64).default(''),
 });
@@ -80,10 +95,13 @@ fundingRouter.post('/prepare', fundEndpointRateLimit, idempotencyMiddleware, asy
     req.log?.info({ path: req.path }, 'fund prepare simulation started');
     const body = fundPrepareSchema.parse(req.body);
 
+    const nativeToken = config.soroban.networkPassphrase.includes('Public')
+      ? 'CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA'
+      : 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
     const prepared = await sorobanService.prepareFundingTransaction(
       body.sourceAddress,
       body.targetAddress,
-      body.tokenAddress,
+      body.tokenAddress === 'native' ? nativeToken : body.tokenAddress,
       body.amount,
       body.memo,
     );
@@ -138,6 +156,10 @@ fundingRouter.post('/', fundEndpointRateLimit, idempotencyMiddleware, async (req
   try {
     req.log?.info({ path: req.path }, 'fund transaction submission started');
     const body = fundSchema.parse(req.body);
+    if (body.quoteId && !validQuoteId(body.quoteId, req.apiKeyRecord?.id ?? '')) {
+      res.status(409).json({ error: 'quote_expired_or_invalid' });
+      return;
+    }
     checkSize(body.signedXdr);
     const result = await sorobanService.submitFundingTransaction(body.signedXdr);
 

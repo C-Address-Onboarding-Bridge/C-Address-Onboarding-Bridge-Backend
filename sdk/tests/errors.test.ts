@@ -5,7 +5,7 @@ import {
   AuthenticationError,
   AuthorizationError,
   ServerError,
-} from '../errors';
+} from '../src/errors';
 
 describe('parseHttpError', () => {
   it('maps a zod 400 validation_error body to ValidationError.fields', () => {
