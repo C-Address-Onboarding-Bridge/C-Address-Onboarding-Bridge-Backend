@@ -26,7 +26,7 @@ describe('PaginationHelper', () => {
     vi.restoreAllMocks();
   });
 
-  it.skip('getPage returns a single page', async () => {
+  it('getPage returns a single page', async () => {
     fetcher.mockResolvedValueOnce(mockPage1);
     const helper = new PaginationHelper(fetcher);
     const result = await helper.getPage({ limit: 2 });
@@ -129,7 +129,7 @@ describe('collectAllPages', () => {
     expect(result).toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]);
   });
 
-  it.skip('supports abort signal', async () => {
+  it('supports abort signal', async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(mockPage1);
     const controller = new AbortController();
 

@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { sorobanService, SorobanRpcError } from '../services/soroban';
 import { getQueueStats } from '../jobs/queue';
+import crypto from 'crypto';
 
 const router = Router();
 
@@ -13,6 +14,20 @@ interface StatusCacheEntry {
 
 const STATUS_CACHE_TTL_MS = 30_000;
 const statusCache = new Map<string, StatusCacheEntry>();
+const STATUS_FIELDS = new Set(['status', 'hash', 'error', 'explorerUrl']);
+function sendStatus(res: Response, value: unknown, rawFields?: unknown): void {
+  const fields = typeof rawFields === 'string' ? rawFields.split(',').map((field) => field.trim()).filter(Boolean) : [];
+  const unknown = fields.filter((field) => !STATUS_FIELDS.has(field));
+  if (unknown.length) { res.status(400).json({ error: 'invalid_fields', fields: unknown }); return; }
+  const body = fields.length && value && typeof value === 'object'
+    ? Object.fromEntries(fields.map((field) => [field, (value as Record<string, unknown>)[field]]).filter(([, item]) => item !== undefined))
+    : value;
+  const etag = `"${crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'private, max-age=0');
+  if (res.req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
+  res.json(body);
+}
 
 function getCachedStatus(txHash: string): unknown | undefined {
   const entry = statusCache.get(txHash);
@@ -64,13 +79,13 @@ router.get('/:txHash', async (req: Request, res: Response, next: NextFunction) =
 
   const cached = getCachedStatus(txHash);
   if (cached !== undefined) {
-    return res.json(cached);
+    return sendStatus(res, cached, req.query.fields);
   }
 
   try {
     const status = await sorobanService.getTransactionStatus(txHash);
     setCachedStatus(txHash, status);
-    return res.json(status);
+    return sendStatus(res, status, req.query.fields);
   } catch (error) {
     if (error instanceof SorobanRpcError) {
       return res.status(503).json({
@@ -80,6 +95,27 @@ router.get('/:txHash', async (req: Request, res: Response, next: NextFunction) =
     }
     next(error);
   }
+});
+
+router.post('/batch', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const hashes = Array.isArray(req.body?.txHashes) ? req.body.txHashes : req.body?.hashes;
+    if (!Array.isArray(hashes) || hashes.length === 0 || hashes.length > 50 || hashes.some((hash) => typeof hash !== 'string' || !TX_HASH_REGEX.test(hash))) {
+      res.status(400).json({ error: 'invalid_tx_hashes', message: 'Provide 1 to 50 64-character transaction hashes' });
+      return;
+    }
+    const data = await Promise.all(hashes.map(async (hash: string) => {
+      try {
+        const cached = getCachedStatus(hash);
+        const status = cached ?? await sorobanService.getTransactionStatus(hash);
+        if (!cached) setCachedStatus(hash, status);
+        return { hash, data: status };
+      } catch (error) {
+        return { hash, error: error instanceof Error ? error.message : 'status_unavailable' };
+      }
+    }));
+    res.json({ data });
+  } catch (error) { next(error); }
 });
 
 export const statusRouter = router;

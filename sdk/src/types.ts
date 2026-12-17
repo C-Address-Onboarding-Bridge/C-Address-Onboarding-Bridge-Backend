@@ -1,6 +1,6 @@
 import type { SupportedLocale } from './i18n/types.js';
 
-export type BridgeStatus = 'pending' | 'success' | 'failed';
+export type BridgeStatus = 'pending' | 'success' | 'failed' | 'expired';
 export type RequestValue = string | number | boolean | undefined;
 export type RequestParams = Record<string, RequestValue>;
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -27,6 +27,14 @@ export interface TokenMetadata {
 /** Parameters for requesting token metadata. */
 export interface TokenMetadataParams {
   contractId: string;
+}
+
+export interface AssetInfo {
+  contractId: string;
+  symbol: string;
+  decimals: number;
+  minimumAmount: string;
+  status: string;
 }
 
 export interface RequestOptions {
@@ -66,6 +74,11 @@ export interface Quote {
   feeBps: number;
   /** Exchange rate applied (currently always `"1.0"`). */
   rate: string;
+  /** Canonical API fee amount; `estimatedFee` is retained for compatibility. */
+  fee?: string;
+  rebateBps?: number;
+  quoteId?: string;
+  expiresAt?: string | number;
 }
 
 /** Parameters for preparing an unsigned funding transaction. */
@@ -161,6 +174,8 @@ export interface CexWithdrawalResult {
 export interface RequestSigningConfig {
   /** Enable HMAC-SHA256 request signing. Unsigned requests still work when false. */
   enabled: boolean;
+  /** Per-key signing secret returned once when the API key is created. */
+  secret?: string;
   /**
    * Clock skew tolerance in milliseconds (default: 300 000, matching the API's
    * `TIMESTAMP_WINDOW_MS`). When set, the SDK learns the offset between the
@@ -248,7 +263,7 @@ export interface FundingPrepareResult {
   /** Base64-encoded unsigned transaction envelope to be signed by the wallet. */
   unsignedXdr: string;
   /** Soroban transaction footprint (read-only / read-write ledger keys). */
-  footprint: Record<string, string>;
+  footprint: string;
   /** Estimated fee in stroops. */
   fee: string;
   sourceAddress: string;
