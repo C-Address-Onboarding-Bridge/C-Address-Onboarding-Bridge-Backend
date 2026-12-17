@@ -30,9 +30,21 @@ export function errorHandler(
   res: Response,
   _next: NextFunction,
 ) {
+  const problem = _req.accepts('application/problem+json');
+  const respond = (status: number, body: Record<string, unknown>) => {
+    if (!problem) { res.status(status).json(body); return; }
+    res.status(status).type('application/problem+json').json({
+      type: `https://c-address-bridge.dev/problems/${String(body.error ?? 'internal_server_error')}`,
+      title: String(body.error ?? 'internal_server_error'),
+      status,
+      detail: String(body.message ?? body.error ?? 'Request failed'),
+      instance: _req.originalUrl,
+      ...body,
+    });
+  };
   if (err instanceof ZodError) {
     logger.error({ err, message: 'Validation error' });
-    res.status(400).json({
+    respond(400, {
       error: 'validation_error',
       details: err.errors,
     });
@@ -41,7 +53,7 @@ export function errorHandler(
 
   if (err instanceof CircuitOpenError) {
     logger.warn({ service: err.service, message: err.message });
-    res.status(503).json({
+    respond(503, {
       error: 'service_unavailable',
       message: `${err.service} is temporarily unavailable, please retry later`,
     });
@@ -50,7 +62,7 @@ export function errorHandler(
 
   if (err instanceof AppError) {
     logger.error({ err, message: err.message });
-    res.status(err.statusCode).json({
+    respond(err.statusCode, {
       error: err.message,
     });
     return;
@@ -60,7 +72,7 @@ export function errorHandler(
   if (codedError.code === 'TRY_AGAIN_LATER') {
     const retryableError = codedError as typeof codedError & { hash?: string };
     logger.warn({ err, message: err.message });
-    res.status(503).json({
+    respond(503, {
       error: codedError.code,
       message: err.message,
       ...(retryableError.hash ? { hash: retryableError.hash } : {}),
@@ -69,7 +81,7 @@ export function errorHandler(
   }
   if (codedError.code === 'RESTORE_REQUIRED') {
     logger.warn({ err, message: err.message });
-    res.status(400).json({
+    respond(400, {
       error: codedError.code,
       message: err.message,
       restorePreamble: codedError.restorePreamble,
@@ -78,7 +90,7 @@ export function errorHandler(
   }
   if (codedError.code === 'SIMULATION_FAILED') {
     logger.error({ err, message: err.message });
-    res.status(400).json({ error: codedError.code, message: err.message });
+    respond(400, { error: codedError.code, message: err.message });
     return;
   }
 
@@ -92,19 +104,19 @@ export function errorHandler(
   if (status && status >= 400 && status < 500) {
     logger.warn({ err, message: 'Client error' });
     if (bodyParserErr.type === 'entity.too.large' || status === 413) {
-      res.status(413).json({ error: 'payload_too_large' });
+      respond(413, { error: 'payload_too_large' });
       return;
     }
     if (bodyParserErr.type === 'entity.parse.failed' || status === 400) {
-      res.status(400).json({ error: 'invalid_json' });
+      respond(400, { error: 'invalid_json' });
       return;
     }
-    res.status(status).json({ error: 'bad_request' });
+    respond(status, { error: 'bad_request' });
     return;
   }
 
   logger.error({ err, message: 'Unexpected error' });
-  res.status(500).json({
+  respond(500, {
     error: 'internal_server_error',
   });
 }

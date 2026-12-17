@@ -9,6 +9,7 @@ import {
   TransactionBuilder,
   BASE_FEE,
   nativeToScVal,
+  scValToNative,
   rpc,
 } from '@stellar/stellar-sdk';
 import { trace, SpanStatusCode } from '@opentelemetry/api';
@@ -71,6 +72,11 @@ export class SorobanSimulationError extends Error {
   }
 }
 
+export class TokenMetadataNotFoundError extends Error {
+  readonly code = 'TOKEN_NOT_FOUND';
+  constructor(message = 'Contract is not a token') { super(message); this.name = 'TokenMetadataNotFoundError'; }
+}
+
 /** A simulation requiring archived ledger entries to be restored before retry. */
 export class SorobanRestoreRequiredError extends SorobanSimulationError {
   readonly code = 'RESTORE_REQUIRED';
@@ -121,6 +127,7 @@ interface FeeBpsCache {
 
 /** Cache TTL in milliseconds — 60 s keeps quotes current without over-reading. */
 const CONTRACT_FEE_CACHE_TTL_MS = 60_000;
+const tokenMetadataCache = new Map<string, { value: { decimals: number; name: string; symbol: string }; expiresAt: number }>();
 
 /** Shared fee cache — reset between tests by replacing the module. */
 let feeBpsCache: FeeBpsCache | null = null;
@@ -141,6 +148,32 @@ export class SorobanService {
   constructor() {
     this.networkPassphrase = config.soroban.networkPassphrase;
     this.contractId = config.soroban.bridgeContractId;
+  }
+
+  async getTokenMetadata(contractId: string): Promise<{ decimals: number; name: string; symbol: string }> {
+    const cached = tokenMetadataCache.get(contractId);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    try {
+      const contract = new Contract(contractId);
+      const account = new Account('GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN', '0');
+      const read = async (method: string) => {
+        const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: this.networkPassphrase })
+          .addOperation(contract.call(method)).setTimeout(30).build();
+        const simulation = await rpcPool.execute((server) => server.simulateTransaction(tx), 'tokenMetadata');
+        if (!SorobanService.isSimulationSuccess(simulation) || !simulation.result?.retval) throw new TokenMetadataNotFoundError();
+        return scValToNative(simulation.result.retval);
+      };
+      const [decimals, name, symbol] = await Promise.all([read('decimals'), read('name'), read('symbol')]);
+      if (!Number.isInteger(Number(decimals)) || typeof name !== 'string' || typeof symbol !== 'string') {
+        throw new TokenMetadataNotFoundError();
+      }
+      const value = { decimals: Number(decimals), name, symbol };
+      tokenMetadataCache.set(contractId, { value, expiresAt: Date.now() + 86_400_000 });
+      return value;
+    } catch (error) {
+      if (error instanceof TokenMetadataNotFoundError) throw error;
+      throw new SorobanRpcError('Unable to read token metadata', { cause: error });
+    }
   }
 
   /**

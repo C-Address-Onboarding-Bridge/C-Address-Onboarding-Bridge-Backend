@@ -1,4 +1,4 @@
-export { BridgeClient, type BridgeClientConfig } from './bridge.js';
+export { BridgeClient, ClockSkewTracker, DEFAULT_CLOCK_SKEW_TOLERANCE_MS, buildSigningHeaders, type BridgeClientConfig } from './bridge.js';
 export type {
   BridgeStatus,
   RequestParams,
@@ -21,6 +21,7 @@ export type {
   Token,
   TokenMetadata,
   TokenMetadataParams,
+  AssetInfo,
 } from './types.js';
 export * as utils from './utils.js';
 export {
