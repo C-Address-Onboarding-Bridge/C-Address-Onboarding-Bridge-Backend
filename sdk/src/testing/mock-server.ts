@@ -294,8 +294,14 @@ export class BridgeMockServer {
     const route = this._resolve(method, pathname);
     const { outcome, delayMs } = route;
 
+    const signal = init?.signal;
     if (delayMs > 0) {
-      await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, delayMs);
+        const abort = () => { clearTimeout(timer); reject(new DOMException('The operation was aborted', 'AbortError')); };
+        if (signal?.aborted) abort();
+        else signal?.addEventListener('abort', abort, { once: true });
+      });
     }
 
     if (outcome.kind === 'network-error') {
@@ -303,7 +309,11 @@ export class BridgeMockServer {
     }
 
     if (outcome.kind === 'timeout') {
-      return new Promise<Response>(() => { /* never resolves */ });
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = () => reject(new DOMException('The operation was aborted', 'AbortError'));
+        if (signal?.aborted) abort();
+        else signal?.addEventListener('abort', abort, { once: true });
+      });
     }
 
     const { status, body: responseBody } = outcome;
