@@ -41,7 +41,7 @@ export function getNativeAssetContractId(network: 'testnet' | 'mainnet' = 'testn
  * (C-address), including its StrKey checksum.
  */
 export function isSacTokenAddress(address: string): boolean {
-  return isValidContractStrKey(address);
+  return typeof address === 'string' && StrKey.isValidContract(address);
 }
 
 /** Validates a SAC token address and throws a typed error if invalid. */

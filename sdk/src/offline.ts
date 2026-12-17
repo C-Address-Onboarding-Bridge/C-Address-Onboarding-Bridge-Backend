@@ -164,19 +164,22 @@ export class OfflineQueue {
 
       for (const entry of snapshot) {
         try {
-          await this.executeEntry(entry);
+          const response = await this.executeEntry(entry);
           processedCount++;
           this.removeById(entry.id);
+          this.emitQueueEvent({ type: 'replayed', entry, response, at: new Date().toISOString() });
         } catch (err) {
           if (!this.shouldRetry(err)) {
             this.deadLetters.push(entry);
             this.removeById(entry.id);
+            this.emitQueueEvent({ type: 'dead-lettered', entry, error: err, at: new Date().toISOString() });
             continue;
           }
           entry.retryCount++;
           if (entry.retryCount >= this.maxRetries) {
             this.deadLetters.push(entry);
             this.removeById(entry.id);
+            this.emitQueueEvent({ type: 'dead-lettered', entry, error: err, at: new Date().toISOString() });
             continue;
           }
           // Keep the entry queued for a later replay; retryCount is persisted
@@ -276,6 +279,11 @@ export class OfflineBridgeClient extends BridgeClient {
     );
   }
 
+  override destroy(): void {
+    this.offlineQueue.destroy();
+    super.destroy();
+  }
+
   protected override async request<T>(
     method: HttpMethod,
     path: string,
@@ -295,7 +303,7 @@ export class OfflineBridgeClient extends BridgeClient {
           params,
           idempotencyKey,
         });
-        throw new OfflineError(id, { locale: this.locale });
+        throw new OfflineError(true, { locale: this.locale, queueEntryId: id });
       }
       throw err;
     }
@@ -312,7 +320,7 @@ export class OfflineBridgeClient extends BridgeClient {
     );
   }
 
-  private shouldRetry(err: unknown): boolean {
+  protected override shouldRetry(err: unknown): boolean {
     return this.isNetworkError(err);
   }
 

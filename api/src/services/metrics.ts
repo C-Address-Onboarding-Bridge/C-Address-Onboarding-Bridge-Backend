@@ -33,6 +33,13 @@ export const activeRequestsGauge = new Gauge({
   registers: [register],
 });
 
+export const requestTimeouts = new Counter({
+  name: 'http_request_timeouts_total',
+  help: 'Inbound requests terminated after exceeding their timeout',
+  labelNames: ['route'],
+  registers: [register],
+});
+
 export const externalCallDuration = new Histogram({
   name: 'external_api_call_duration_seconds',
   help: 'External API call duration in seconds',
