@@ -19,7 +19,7 @@ export interface UseTransactionStatusResult {
   loading: boolean;
 }
 
-const TERMINAL_STATUSES = new Set(['success', 'failed']);
+const TERMINAL_STATUSES = new Set(['success', 'failed', 'expired']);
 const MAX_ERROR_BACKOFF_MS = 30_000;
 
 /**
