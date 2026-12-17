@@ -13,6 +13,7 @@
  */
 
 import { Request, Response, NextFunction, RequestHandler } from 'express';
+import crypto from 'crypto';
 import { swrGet, swrSet, isRedisEnabled, withSingleFlight } from '../services/cache';
 
 export interface CacheMiddlewareOptions {
@@ -106,6 +107,10 @@ export function cacheMiddleware(opts: CacheMiddlewareOptions): RequestHandler {
         }
       }
 
+      const etag = `"${crypto.createHash('sha256').update(JSON.stringify(entry.body)).digest('hex')}"`;
+      res.setHeader('ETag', etag);
+      if (req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
+
       if (isStale) {
         // Serve stale data while triggering background revalidation (SWR).
         res.status(cached.status).json(cached.body);
@@ -133,6 +138,7 @@ export function cacheMiddleware(opts: CacheMiddlewareOptions): RequestHandler {
         void swrSet(cacheKey, payload, ttl).catch(() => {
           /* cache write failures are non-fatal */
         });
+        res.setHeader('ETag', `"${crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`);
       }
       return originalJson(body);
     };

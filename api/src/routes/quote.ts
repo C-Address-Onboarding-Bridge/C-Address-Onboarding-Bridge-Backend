@@ -5,6 +5,7 @@ import { sorobanService } from '../services/soroban';
 import { buildCacheKey, cacheDelPattern, CACHE_TTL } from '../services/cache';
 import { cacheMiddleware } from '../middleware/cache';
 import { setFeeRateBps } from '../services/metrics';
+import crypto from 'crypto';
 
 /** Express router for quote endpoints. Mounted at `/api/v1/quote`. */
 export const quoteRouter = Router();
@@ -53,7 +54,16 @@ quoteRouter.get(
       );
 
       setFeeRateBps(quote.feeBps);
-      res.json(quote);
+      const expiresAt = Date.now() + 60_000;
+      const payload = JSON.stringify({ keyId: _req.apiKeyRecord?.id ?? 'anonymous', sourceAsset: params.sourceAsset, amount: params.amount, targetAddress: params.targetAddress, expiresAt });
+      const secret = process.env.QUOTE_SIGNING_SECRET ?? process.env.REQUEST_SIGNING_SECRET ?? 'development-quote-secret';
+      const encoded = Buffer.from(payload).toString('base64url');
+      const signature = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+      const body = { ...quote, quoteId: `${encoded}.${signature}`, expiresAt };
+      const etag = `"${crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
+      res.setHeader('ETag', etag);
+      if (_req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
+      res.json(body);
     } catch (err) {
       next(err);
     }
