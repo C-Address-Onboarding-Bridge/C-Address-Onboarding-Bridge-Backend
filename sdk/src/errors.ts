@@ -33,13 +33,15 @@ export class BridgeError extends Error {
   readonly statusCode: number | undefined;
   readonly code: string | undefined;
   readonly retryable: boolean;
+  readonly hash: string | undefined;
 
-  constructor(message: string, options?: { statusCode?: number; code?: string; retryable?: boolean; cause?: unknown }) {
+  constructor(message: string, options?: { statusCode?: number; code?: string; retryable?: boolean; cause?: unknown; hash?: string }) {
     super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = 'BridgeError';
     this.statusCode = options?.statusCode;
     this.code = options?.code;
     this.retryable = options?.retryable ?? false;
+    this.hash = options?.hash;
     Object.setPrototypeOf(this, new.target.prototype);
   }
 
@@ -66,12 +68,16 @@ export class AuthError extends BridgeError {
   }
 }
 
+/** Backwards-compatible names used by earlier SDK examples. */
+export const AuthenticationError = AuthError;
+export const AuthorizationError = AuthError;
+
 export class ValidationError extends BridgeError {
   override readonly type = 'ValidationError' as const;
   readonly fields: Record<string, string> | undefined;
 
-  constructor(message: string, options?: { statusCode?: 400 | 422; code?: string; fields?: Record<string, string>; cause?: unknown; locale?: SupportedLocale }) {
-    super(message, { statusCode: options?.statusCode ?? 400, code: options?.code, retryable: false, cause: options?.cause });
+  constructor(message: string, options?: { statusCode?: 400 | 422; code?: string; fields?: Record<string, string>; cause?: unknown; locale?: SupportedLocale; hash?: string }) {
+    super(message, { statusCode: options?.statusCode ?? 400, code: options?.code, retryable: false, cause: options?.cause, hash: options?.hash });
     this.name = 'ValidationError';
     this.fields = options?.fields;
   }
@@ -210,6 +216,7 @@ interface ErrorBody {
   code?: string;
   fields?: Record<string, string>;
   retryAfter?: number;
+  hash?: string;
 }
 
 /**
@@ -293,6 +300,7 @@ export function parseHttpError(
   const headerRetryAfterMs = parseRetryAfterHeader(retryAfterHeader);
   const bodyRetryAfterMs = body.retryAfter !== undefined ? body.retryAfter * 1000 : undefined;
   const retryAfterMs = headerRetryAfterMs ?? bodyRetryAfterMs;
+  const hash = body.hash;
 
   switch (status) {
     case 401:
@@ -302,7 +310,7 @@ export function parseHttpError(
     case 422:
       return new ValidationError(
         message ?? `Validation error: ${code ?? 'invalid request'}.`,
-        { statusCode: status, code, fields, cause, locale },
+        { statusCode: status, code, fields, cause, locale, hash },
       );
     case 404:
       return new NotFoundError(message, { code, cause, locale });

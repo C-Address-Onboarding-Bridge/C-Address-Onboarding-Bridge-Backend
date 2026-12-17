@@ -166,7 +166,7 @@ export class BridgeEventEmitter {
           this.emit('transaction:success', { txHash, status });
           this.unwatch(txHash);
           return;
-        } else if (status.status === 'failed') {
+        } else if (status.status === 'failed' || status.status === 'expired') {
           this.emit('transaction:failed', { txHash, status, error: status.error });
           this.unwatch(txHash);
           return;
@@ -257,4 +257,3 @@ export class BridgeEventEmitter {
     }
   }
 }
-

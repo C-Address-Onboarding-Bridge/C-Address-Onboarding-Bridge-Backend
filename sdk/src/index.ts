@@ -1,4 +1,4 @@
-export { BridgeClient, type BridgeClientConfig } from './bridge.js';
+export { BridgeClient, ClockSkewTracker, DEFAULT_CLOCK_SKEW_TOLERANCE_MS, buildSigningHeaders, type BridgeClientConfig } from './bridge.js';
 export { SDK_VERSION } from './version.js';
 export type {
   BridgeStatus,
@@ -25,6 +25,8 @@ export { PaginationHelper, paginateAll, collectAllPages } from './pagination.js'
 export {
   BridgeError,
   AuthError,
+  AuthenticationError,
+  AuthorizationError,
   ValidationError,
   RateLimitError,
   ServerError,
