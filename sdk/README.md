@@ -354,3 +354,12 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 | `fixtures.tokenMetadata(overrides?)` | `TokenMetadata` |
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
+
+
+## Generated types (#1203)
+
+`sdk/src/generated/types.ts` is generated from
+`docs/api-reference/openapi.json` by `node sdk/scripts/generate-types.mjs`.
+Types for quote, status and fund operations replace the previous hand-written
+versions. CI regenerates the file and fails on any drift; run the generator and
+commit the result when the OpenAPI schema changes.
