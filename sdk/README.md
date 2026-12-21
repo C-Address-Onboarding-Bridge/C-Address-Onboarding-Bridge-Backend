@@ -354,3 +354,7 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 | `fixtures.tokenMetadata(overrides?)` | `TokenMetadata` |
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
+
+## 12-factor configuration (#1215)
+
+`BridgeClient.fromEnv()` reads `BRIDGE_API_URL` and `BRIDGE_API_KEY` (plus optional `BRIDGE_TIMEOUT_MS`/`BRIDGE_MAX_RETRIES`). Missing required values throw a `ConfigurationError` naming only the variables — never their values.
