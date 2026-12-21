@@ -56,3 +56,5 @@ export {
   type LocaleMetadata,
   type MessageCatalog,
 } from './i18n/index.js';
+
+export { redactForLog, redactingLogger, DEFAULT_SENSITIVE_FIELDS } from './redaction.js';

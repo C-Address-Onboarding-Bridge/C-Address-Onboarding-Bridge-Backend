@@ -354,3 +354,7 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 | `fixtures.tokenMetadata(overrides?)` | `TokenMetadata` |
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
+
+## Log redaction (#1213)
+
+`redactForLog` and `redactingLogger` remove API keys, authorization and signing headers (plus any configured field names) before values reach a logger. Configure extra fields with the second argument.
