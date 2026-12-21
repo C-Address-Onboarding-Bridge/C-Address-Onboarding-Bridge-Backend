@@ -331,6 +331,8 @@ Avoid adding indexes for every filter in isolation. Each write to `transactions`
 | `002` | `api_keys_schema` | `api/src/migrations/002_api_keys_schema.ts` | API key metadata and API key audit log. |
 | `003` | `analytics_schema` | `api/src/migrations/003_analytics_schema.ts` | Inbound webhook event storage and analytics metrics. |
 | `004` | `integrity_audit_log` | `api/src/migrations/004_integrity_audit_log.ts` | Hash-chained audit log entries and published checkpoints. |
+| `015` | `event_outbox` | `api/src/migrations/015_event_outbox.ts` | Transactional outbox (#1187); see [event-outbox.md](event-outbox.md). |
+| `016` | `tenant_data_exports` | `api/src/migrations/016_tenant_data_exports.ts` | Per-tenant export jobs and files (#1185); see [tenant-data-export.md](tenant-data-export.md). |
 
 ## Migration Management
 

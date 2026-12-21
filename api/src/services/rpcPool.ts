@@ -1,4 +1,5 @@
 import { SorobanRpc } from '@stellar/stellar-sdk';
+import { timed } from '../observability/serverTiming';
 import { config, ConfigError } from '../config';
 import { logger } from '../logger';
 import { applyKeepAliveAgents } from './httpAgent';
@@ -195,9 +196,12 @@ export class RpcPool {
   ): Promise<T> {
     const options: RpcExecutionOptions =
       typeof optionsOrMethod === 'string' ? { method: optionsOrMethod } : optionsOrMethod;
-    return getCircuitBreaker('soroban').execute(
-      () => this.executeWithFailover(fn, options.failover !== false, options.method ?? 'rpc_call'),
-      isRetryableRpcError,
+    // Server-Timing (#1192): counted once per logical call, failover included.
+    return timed('rpc', () =>
+      getCircuitBreaker('soroban').execute(
+        () => this.executeWithFailover(fn, options.failover !== false, options.method ?? 'rpc_call'),
+        isRetryableRpcError,
+      ),
     );
   }
 
