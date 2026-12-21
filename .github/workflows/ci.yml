@@ -289,3 +289,15 @@ jobs:
           name: deployment-testnet
           path: deployments/deployment-testnet.json
           retention-days: 90
+
+sdk-typedoc:
+    name: Generate SDK API docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: npm ci
+      - run: npm --prefix sdk run docs
+      - uses: actions/upload-artifact@v4
+        with: { name: sdk-api-docs, path: sdk/docs/api }
