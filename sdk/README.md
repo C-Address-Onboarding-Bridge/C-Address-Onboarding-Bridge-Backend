@@ -354,3 +354,21 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 | `fixtures.tokenMetadata(overrides?)` | `TokenMetadata` |
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
+
+
+## Verifying webhooks (#1205)
+
+```ts
+import express from 'express';
+import { verifyWebhookSignature } from '@c-address-bridge/sdk';
+
+const app = express();
+app.post('/webhooks/bridge', express.raw({ type: 'application/json' }), (req, res) => {
+  const ok = verifyWebhookSignature(req.body.toString(), req.headers as Record<string, string>, process.env.BRIDGE_WEBHOOK_SECRET!);
+  if (!ok) return res.status(400).send('invalid signature');
+  res.sendStatus(200);
+});
+```
+
+Signatures use `sha256=<hex>` HMAC over `"<unix seconds>.<raw body>"` with a
+default five-minute replay window (`toleranceMs` overrides it).
