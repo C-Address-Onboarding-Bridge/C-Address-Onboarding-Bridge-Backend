@@ -51,8 +51,18 @@ echo "==> Java (integration)"
 echo "==> Python (unit tests)"
 (cd "$ROOT/python" && python3 -m unittest discover -s tests)
 
+echo "==> Python (type checks)"
+if command -v mypy >/dev/null 2>&1; then
+  (cd "$ROOT/python" && mypy)
+else
+  echo "mypy not installed; skipping (CI runs it explicitly)"
+fi
+
 echo "==> Rust (unit tests)"
 (cd "$ROOT/rust" && cargo test --quiet)
+
+echo "==> Rust (crate docs)"
+(cd "$ROOT/rust" && cargo doc --no-deps --quiet)
 
 echo "==> Go (unit tests)"
 (cd "$ROOT/go" && go test ./...)

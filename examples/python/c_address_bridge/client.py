@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any
+from typing import Any, cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from .errors import BridgeError, NetworkError, parse_http_error
+from .models import (
+    CexWithdrawalResult,
+    FundingPrepareResult,
+    FundingResult,
+    HealthStatus,
+    Quote,
+    TransactionStatus,
+    WidgetUrl,
+)
 
 DEFAULT_TIMEOUT = 30
 
@@ -58,12 +67,13 @@ class BridgeClient:
         except URLError as exc:
             raise NetworkError(str(exc.reason)) from exc
 
-    def get_quote(self, source_asset: str, amount: str, target_address: str) -> dict[str, Any]:
-        return self._request(
+    def get_quote(self, source_asset: str, amount: str, target_address: str) -> Quote:
+        result = self._request(
             "GET",
             "/api/v1/quote",
             params={"sourceAsset": source_asset, "amount": amount, "targetAddress": target_address},
         )
+        return cast(Quote, result)
 
     def prepare_funding(
         self,
@@ -72,8 +82,8 @@ class BridgeClient:
         token_address: str,
         amount: str,
         memo: str = "",
-    ) -> dict[str, Any]:
-        return self._request(
+    ) -> FundingPrepareResult:
+        result = self._request(
             "POST",
             "/api/v1/fund/prepare",
             body={
@@ -84,21 +94,28 @@ class BridgeClient:
                 "memo": memo,
             },
         )
+        return cast(FundingPrepareResult, result)
 
-    def submit_signed_xdr(self, signed_xdr: str) -> dict[str, Any]:
-        return self._request("POST", "/api/v1/fund", body={"signedXdr": signed_xdr})
+    def submit_signed_xdr(self, signed_xdr: str) -> FundingResult:
+        result = self._request("POST", "/api/v1/fund", body={"signedXdr": signed_xdr})
+        return cast(FundingResult, result)
 
-    def get_status(self, tx_hash: str) -> dict[str, Any]:
-        return self._request("GET", f"/api/v1/status/{tx_hash}")
+    def get_status(self, tx_hash: str) -> TransactionStatus:
+        result = self._request("GET", f"/api/v1/status/{tx_hash}")
+        return cast(TransactionStatus, result)
 
-    def create_moonpay_url(self, **params: Any) -> dict[str, str]:
-        return self._request("POST", "/api/v1/offramp/moonpay", body=params)
+    def create_moonpay_url(self, **params: Any) -> WidgetUrl:
+        result = self._request("POST", "/api/v1/offramp/moonpay", body=params)
+        return cast(WidgetUrl, result)
 
-    def create_transak_url(self, **params: Any) -> dict[str, str]:
-        return self._request("POST", "/api/v1/offramp/transak", body=params)
+    def create_transak_url(self, **params: Any) -> WidgetUrl:
+        result = self._request("POST", "/api/v1/offramp/transak", body=params)
+        return cast(WidgetUrl, result)
 
-    def route_cex_withdrawal(self, **params: Any) -> dict[str, Any]:
-        return self._request("POST", "/api/v1/cex/route", body=params)
+    def route_cex_withdrawal(self, **params: Any) -> CexWithdrawalResult:
+        result = self._request("POST", "/api/v1/cex/route", body=params)
+        return cast(CexWithdrawalResult, result)
 
-    def health(self) -> dict[str, str]:
-        return self._request("GET", "/health")
+    def health(self) -> HealthStatus:
+        result = self._request("GET", "/health")
+        return cast(HealthStatus, result)

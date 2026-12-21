@@ -1,1 +1,4 @@
-# No external dependencies — uses stdlib urllib
+# Runtime: no external dependencies — the client uses stdlib urllib only.
+#
+# Development / CI extras (type-checking, tests, publishing):
+#   pip install mypy build twine

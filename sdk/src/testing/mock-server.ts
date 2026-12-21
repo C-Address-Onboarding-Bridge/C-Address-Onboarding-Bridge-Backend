@@ -111,6 +111,7 @@ function buildDefaultHandlers(): RegisteredRoute[] {
     { matches: exact('POST', '/api/v1/fund/prepare'), config: reply(fixtures.fundingPrepareResult()) },
     { matches: exact('POST', '/api/v1/fund'),        config: reply(fixtures.fundingResult()) },
     { matches: prefix('GET', '/api/v1/status/'),     config: reply(fixtures.transactionStatus()) },
+    { matches: prefix('GET', '/api/v1/transactions'), config: reply(fixtures.transactionsPage()) },
     { matches: exact('GET', '/health'),              config: reply({ status: 'ok' }) },
     { matches: exact('POST', '/api/v1/cex/route'),   config: reply(fixtures.cexWithdrawalResult()) },
        { matches: exact('POST', '/api/v1/offramp/moonpay'), config: reply(fixtures.moonpayWidgetResult()) },
@@ -214,6 +215,15 @@ export class BridgeMockServer {
       return new RouteBuilder(this, (m, p) => m === 'GET' && p === `/api/v1/status/${txHash}`);
     }
     return new RouteBuilder(this, (m, p) => m === 'GET' && p.startsWith('/api/v1/status/'));
+  }
+
+  /**
+   * Override the transaction listing endpoint: `GET /api/v1/transactions`.
+   * Reply with a `PaginatedResponse<Transaction>` page, e.g.
+   * `fixtures.transactionsPage({ data: [], nextCursor: null, hasMore: false })`.
+   */
+  onTransactions(): RouteBuilder<this> {
+    return this._builder('GET', '/api/v1/transactions');
   }
 
   /** Override the health endpoint: `GET /health`. */

@@ -11,6 +11,8 @@ import type {
   FundParams,
   Token,
   TokenMetadata,
+  Transaction,
+  PaginatedResponse,
 } from '../types.js';
 
 /** Valid 56-char Stellar C-address (Soroban contract) for use in tests. */
@@ -43,6 +45,13 @@ export const MOCK_NATIVE_TOKEN: Token = { type: 'native' };
 
 /** Ready-to-use SAC Token fixture. */
 export const MOCK_SAC_TOKEN: Token = { type: 'sac', contractId: MOCK_TOKEN_ADDRESS };
+
+/** Ready-to-use TransactionFilters fixture for listing tests. */
+export const MOCK_TRANSACTION_FILTERS = {
+  status: 'pending' as const,
+  fromDate: '2024-01-01',
+  toDate: '2024-12-31',
+};
 
 /** Ready-to-use TokenMetadata fixture for a SAC token. */
 export const MOCK_TOKEN_METADATA: TokenMetadata = {
@@ -84,6 +93,37 @@ export const fixtures = {
       status,
       hash: MOCK_TX_HASH,
       ...(status === 'failed' && { error: 'Transaction reverted' }),
+      ...overrides,
+    };
+  },
+
+  /** A single transaction record as returned by GET /api/v1/transactions. */
+  transaction(overrides?: Partial<Transaction>): Transaction {
+    return {
+      id: 'tx-mock-0001',
+      status: 'pending',
+      hash: MOCK_TX_HASH,
+      sourceAsset: 'XLM',
+      amount: '10000',
+      fee: '100',
+      createdAt: '2024-01-01T00:00:00.000Z',
+      updatedAt: '2024-01-01T00:00:00.000Z',
+      ...overrides,
+    };
+  },
+
+  /** A cursor-paginated page of transactions, as returned by GET /api/v1/transactions. */
+  transactionsPage(
+    overrides?: Partial<PaginatedResponse<Transaction>>,
+    count = 2,
+  ): PaginatedResponse<Transaction> {
+    const data = Array.from({ length: count }, (_, i) =>
+      fixtures.transaction({ id: `tx-mock-${String(i).padStart(4, '0')}` }),
+    );
+    return {
+      data,
+      nextCursor: 'mock-next-cursor',
+      hasMore: true,
       ...overrides,
     };
   },

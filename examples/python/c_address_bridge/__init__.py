@@ -11,6 +11,15 @@ from .errors import (
     ValidationError,
     parse_http_error,
 )
+from .models import (
+    CexWithdrawalResult,
+    FundingPrepareResult,
+    FundingResult,
+    HealthStatus,
+    Quote,
+    TransactionStatus,
+    WidgetUrl,
+)
 
 __all__ = [
     "BridgeClient",
@@ -22,6 +31,13 @@ __all__ = [
     "NotFoundError",
     "NetworkError",
     "parse_http_error",
+    "Quote",
+    "FundingPrepareResult",
+    "FundingResult",
+    "TransactionStatus",
+    "WidgetUrl",
+    "CexWithdrawalResult",
+    "HealthStatus",
 ]
 
 __version__ = "0.1.0"

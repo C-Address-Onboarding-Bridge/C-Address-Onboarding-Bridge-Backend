@@ -16,6 +16,29 @@ export interface TelemetryTransport {
   send(_event: TelemetryEvent | TelemetryEvent[]): void;
 }
 
+/**
+ * Environment variables that force telemetry off regardless of code
+ * configuration. Used by privacy-sensitive hosts that need a guarantee that no
+ * telemetry request can ever leave the process.
+ */
+const TELEMETRY_KILL_SWITCH_VARS = ['SDK_TELEMETRY_DISABLED', 'C_ADDRESS_TELEMETRY_DISABLED'] as const;
+
+function envFlagIsTruthy(value: string | undefined): boolean {
+  if (value === undefined) return false;
+  return ['1', 'true', 'yes', 'on'].includes(value.trim().toLowerCase());
+}
+
+/**
+ * True when a global telemetry kill switch is set in the environment.
+ * This overrides any `telemetry.enabled` code configuration.
+ */
+export function isTelemetryGloballyDisabled(): boolean {
+  const runtimeProcess = typeof process !== 'undefined' ? process : undefined;
+  const env = runtimeProcess?.env;
+  if (!env) return false;
+  return TELEMETRY_KILL_SWITCH_VARS.some((name) => envFlagIsTruthy(env[name]));
+}
+
 export class NoopTelemetryTransport implements TelemetryTransport {
   send(_event: TelemetryEvent | TelemetryEvent[]): void {
     // no-op by default
@@ -26,6 +49,10 @@ export class FetchTelemetryTransport implements TelemetryTransport {
   constructor(private readonly endpoint: string) {}
 
   send(event: TelemetryEvent | TelemetryEvent[]): void {
+    // Defense in depth: even if a transport is handed to a client whose
+    // telemetry was disabled by the environment kill switch, no request goes
+    // out on the wire.
+    if (isTelemetryGloballyDisabled()) return;
     void fetch(this.endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -45,7 +72,11 @@ export class TelemetryClient {
 
   constructor(options: { endpoint?: string; enabled?: boolean; intervalMs?: number; transport?: TelemetryTransport; maxQueueSize?: number } = {}) {
     const runtimeProcess = typeof process !== 'undefined' ? process : undefined;
-    this.enabled = options.enabled ?? (runtimeProcess?.env?.SDK_TELEMETRY_ENABLED !== 'false');
+    // A global kill switch in the environment always wins, even over an
+    // explicit `telemetry: { enabled: true }` in code.
+    this.enabled =
+      !isTelemetryGloballyDisabled() &&
+      (options.enabled ?? runtimeProcess?.env?.SDK_TELEMETRY_ENABLED !== 'false');
     this.flushIntervalMs = options.intervalMs ?? 60_000;
     this.maxQueueSize = options.maxQueueSize ?? 1000;
     this.transport = options.transport ?? (options.endpoint ? new FetchTelemetryTransport(options.endpoint) : new NoopTelemetryTransport());

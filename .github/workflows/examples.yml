@@ -23,6 +23,10 @@ jobs:
         with:
           toolchain: stable
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'
@@ -32,8 +36,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Install Python type-check tooling
+        run: pip install mypy
+
+      - name: Install the Python package in editable mode
+        working-directory: examples/python
+        run: pip install -e .
+
+      - name: Type-check the Python package with mypy
+        working-directory: examples/python
+        run: mypy
+
+      - name: Run Python package unit tests
+        working-directory: examples/python
+        run: python -m unittest discover -s tests
+
       - name: Run all language examples + unit tests via verify-examples.sh
         run: bash examples/scripts/verify-examples.sh
+
+      - name: Build Rust crate documentation
+        working-directory: examples/rust
+        run: cargo doc --no-deps --quiet
 
   docker-compose:
     name: Docker Compose Examples

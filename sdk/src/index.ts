@@ -22,6 +22,7 @@ export {
 } from './token.js';
 export * as utils from './utils.js';
 export { PaginationHelper, paginateAll, collectAllPages } from './pagination.js';
+export { isTelemetryGloballyDisabled, TelemetryClient, type TelemetryEvent } from './telemetry.js';
 export {
   BridgeError,
   AuthError,
