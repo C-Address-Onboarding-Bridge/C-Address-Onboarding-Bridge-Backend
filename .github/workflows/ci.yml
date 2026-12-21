@@ -289,3 +289,13 @@ jobs:
           name: deployment-testnet
           path: deployments/deployment-testnet.json
           retention-days: 90
+
+go-example:
+    name: Versioned Go example module
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: examples/go } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.22' }
+      - run: go test ./...
