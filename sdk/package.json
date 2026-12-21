@@ -59,6 +59,7 @@
     "build:bundle": "node scripts/build-bundle.mjs",
     "bundle:analyze": "node scripts/build-bundle.mjs --analyze",
     "bundle:check": "npm run build:bundle && node scripts/check-bundle-size.mjs",
+    "check:exports": "node scripts/smoke-exports.mjs",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "lint": "eslint --ext .ts src/ && tsc --noEmit -p tsconfig.test.json"

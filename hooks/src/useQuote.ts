@@ -52,12 +52,11 @@ export function useQuote(
     }
 
     let cancelled = false;
-    const controller = new AbortController();
     setLoading(true);
     setError(undefined);
 
     client
-      .getQuote(params, { signal: controller.signal })
+      .getQuote(params)
       .then((result) => {
         if (!cancelled) setData(result);
       })
@@ -70,7 +69,6 @@ export function useQuote(
 
     return () => {
       cancelled = true;
-      controller.abort();
     };
   }, [client, paramsKey, enabled, refetchToken]);
 

@@ -165,3 +165,58 @@ Options:
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `pollIntervalMs` | `number` | `3000` | How often to poll the submitted transaction's status |
+
+## `useBridgeHealth`
+
+Polls the API's `GET /health` endpoint so a UI can show a maintenance banner while the API is degraded. Polling continues after failures, with an exponentially backed-off interval (capped at 60 s), and stops when the component unmounts.
+
+```tsx
+import { useBridgeHealth } from '@c-address-bridge/react-hooks';
+
+const config = { baseUrl: 'https://api.bridge.example.com', apiKey: 'my-key' };
+
+function MaintenanceBanner() {
+  const { healthy, data, lastCheckedAt, error } = useBridgeHealth(config, {
+    pollIntervalMs: 5_000,
+  });
+
+  if (healthy === undefined) return null;
+  if (healthy) return null;
+
+  return (
+    <p role="alert">
+      Bridge API is degraded ({error ? error.message : `status: ${data?.status}`});
+      last checked {new Date(lastCheckedAt!).toLocaleTimeString()}.
+    </p>
+  );
+}
+```
+
+| Return field | Type | Description |
+|---|---|---|
+| `data` | `{ status: string } \| undefined` | Body of the last successful health check |
+| `healthy` | `boolean \| undefined` | `true` on `status: 'ok'`, `false` when degraded or unreachable, `undefined` before the first check |
+| `error` | `Error \| undefined` | Last failed check |
+| `loading` | `boolean` | `true` while a check is in-flight |
+| `lastCheckedAt` | `number \| undefined` | `Date.now()` of the last completed check, success or failure |
+
+Options:
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | `boolean` | `true` | Set to `false` to suppress polling |
+| `pollIntervalMs` | `number` | `30000` | Polling interval; doubled after each failure, capped at 60 s |
+
+## Dual ESM/CJS builds
+
+The package is published as both ESM (`dist/esm/index.js`, `type: module`) and CommonJS (`dist/index.js`), and its `exports` map gives each condition its own `types` entry. `npm run check:exports` smoke-tests both import styles (plus the `.d.ts` files each condition points at) against the built output, and CI runs it on every pull request.
+
+## Runnable example
+
+A minimal React + Vite app that exercises `useQuote`, `useFund`, and `useBridgeHealth` against the repo's mock API server lives in [`examples/react-vite`](../examples/react-vite). Start it with one command:
+
+```bash
+cd examples/react-vite
+npm install
+npm run dev   # starts the mock server and the Vite dev server together
+```

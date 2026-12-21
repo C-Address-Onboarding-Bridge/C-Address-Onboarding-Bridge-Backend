@@ -115,6 +115,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Smoke-test ESM and CJS exports
+        run: npm run check:exports
+
       - name: Bundle size check
         run: npm run bundle:check
 
