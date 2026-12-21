@@ -148,6 +148,14 @@ export const config = {
     sensitiveFields: (process.env.LOG_SENSITIVE_FIELDS || 'apiKey,api_key,secret,secretKey,password,token,walletAddress,email,privateKey,mnemonic,authorization,x-api-key').split(','),
     bodyTruncateLength: parseInt(process.env.LOG_BODY_TRUNCATE_LENGTH || '200', 10),
   },
+  // Error aggregation (#1189). Off unless ERROR_REPORTING_DSN is set.
+  errorReporting: {
+    dsn: process.env.ERROR_REPORTING_DSN || '',
+    sampleRate: Math.min(1, Math.max(0, parseFloat(process.env.ERROR_REPORTING_SAMPLE_RATE || '1'))),
+    environment: process.env.ERROR_REPORTING_ENVIRONMENT || process.env.NODE_ENV || 'development',
+    // e.g. 1.4.0+3f2a9c1: the version and the commit it was built from.
+    release: `${process.env.APP_VERSION || '0.1.0'}${process.env.GIT_SHA ? `+${process.env.GIT_SHA.slice(0, 12)}` : ''}`,
+  },
   rateLimit: {
     redisEnabled: process.env.REDIS_RATE_LIMIT === 'true' || (process.env.REDIS_URL !== undefined && process.env.REDIS_URL !== ''),
     windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10),
@@ -197,6 +205,14 @@ export const config = {
     connectionTimeoutMs: parseInt(process.env.DB_CONNECTION_TIMEOUT_MS || '5000', 10),
     statementTimeoutMs: parseInt(process.env.DB_STATEMENT_TIMEOUT_MS || '30000', 10),
     ssl: process.env.DB_SSL === 'true',
+    // Optional read replica (#1197). Unset: every query uses DATABASE_URL.
+    replicaUrl: process.env.DATABASE_REPLICA_URL || '',
+    replicaPoolMax: parseInt(process.env.DB_REPLICA_POOL_MAX || process.env.DB_POOL_MAX || '20', 10),
+    /** Reads fall back to the primary while the replica is further behind than this. */
+    replicaMaxLagMs: parseInt(process.env.DB_REPLICA_MAX_LAG_MS || '5000', 10),
+    /** After a write, the writer's reads stay on the primary this long. */
+    replicaReadYourWritesMs: parseInt(process.env.DB_REPLICA_READ_YOUR_WRITES_MS || '10000', 10),
+    replicaLagCheckIntervalMs: parseInt(process.env.DB_REPLICA_LAG_CHECK_INTERVAL_MS || '2000', 10),
   },
   /** Keep-alive connection pooling for outbound HTTP (Soroban RPC). */
   httpAgent: {

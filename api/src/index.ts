@@ -11,9 +11,28 @@ import { logger } from './logger';
 // an async handler to error middleware, so an unguarded async route can
 // terminate the whole process on Node >= 15. Routes should use asyncHandler,
 // but this keeps a stray rejection from killing the server.
+import { createErrorReporter, setErrorReporter } from './monitoring/errorReporter';
+
+// Error aggregation (#1189): a no-op unless ERROR_REPORTING_DSN is set.
+const errorReporter = createErrorReporter(
+  { ...config.errorReporting, sensitiveFields: config.logging.sensitiveFields },
+  (err) => logger.warn({ err: err instanceof Error ? err.message : String(err) }, 'error report not sent'),
+);
+setErrorReporter(errorReporter);
+
 process.on('unhandledRejection', (reason) => {
   logger.error({ err: reason }, 'unhandledRejection');
+  errorReporter.captureException(reason, { tags: { kind: 'unhandledRejection' } });
 });
+
+if (errorReporter.enabled) {
+  // Report a crash before the process dies, then exit as Node would have.
+  process.on('uncaughtException', (err) => {
+    logger.fatal({ err }, 'uncaughtException');
+    errorReporter.captureException(err, { level: 'fatal', tags: { kind: 'uncaughtException' } });
+    void errorReporter.flush(2000).finally(() => process.exit(1));
+  });
+}
 import { fundingRouter } from './routes/funding';
 import { quoteRouter } from './routes/quote';
 import { statusRouter } from './routes/status';
@@ -28,6 +47,8 @@ import { apiKeysRouter } from './routes/apiKeys';
 import { docsRouter } from './routes/docs';
 import { metricsAuth, metricsRouter } from './routes/metrics';
 import { telemetryRouter } from './routes/telemetry';
+import { versionRouterFromConfig } from './routes/version';
+import { readYourWritesMiddleware } from './middleware/readYourWrites';
 import { transactionsRouter } from './routes/transactions';
 import { adminRouter } from './routes/admin';
 import { rbacAuth, requireScopes, seedLegacyKeys, seedAdminKey } from './middleware/rbacAuth';
@@ -108,6 +129,8 @@ if (config.corsOrigins.length === 0) {
 app.use(compressionMiddleware);
 app.use(versionCompatibility);
 app.use(correlationMiddleware);
+// Read replica (#1197): a tenant's reads follow its own writes to the primary.
+app.use(readYourWritesMiddleware);
 app.use(ipRateLimitMiddleware);
 // #809: X-RateLimit-* headers are already emitted by express-rate-limit
 // (standardHeaders: true). applyRateLimitHeaders is a helper, not middleware,
@@ -202,6 +225,12 @@ app.use('/api/v1', contentTypeEnforcement);
 // OpenAPI spec + Swagger UI interactive docs
 app.use('/api', docsRouter);
 
+// Build, contract and WASM hash this API is pointed at (#1190). Public: no auth,
+// no signing, cacheable. Registered before the authenticated routes.
+const versionRouter = versionRouterFromConfig();
+app.use('/api/v1/version', versionRouter);
+app.use('/api/v2/version', versionRouter);
+
 // Tier rate limiting must run AFTER rbacAuth so req.apiKeyRecord is populated
 // and resolveTier can honor the key's configured tier (e.g. 'high' = 500/window).
 app.use('/api/v1/quote', rbacAuth, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
@@ -260,6 +289,7 @@ if (require.main === module) {
     await closeWebSocketServer(wss);
     await closePool();
     await shutdownTracing();
+    await errorReporter.flush(2000);
   });
 }
 

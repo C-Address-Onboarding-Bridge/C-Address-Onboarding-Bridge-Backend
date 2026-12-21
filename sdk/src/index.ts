@@ -1,5 +1,14 @@
 export { BridgeClient, type BridgeClientConfig } from './bridge.js';
 export { SDK_VERSION } from './version.js';
+export {
+  evaluateCompatibility,
+  sameApiLine,
+  type ApiVersionInfo,
+  type CompatibilityExpectations,
+  type CompatibilityProblem,
+  type CompatibilityProblemCode,
+  type CompatibilityResult,
+} from './compatibility.js';
 export type {
   BridgeStatus,
   RequestParams,

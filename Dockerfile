@@ -15,4 +15,12 @@ COPY hooks/package.json hooks/
 RUN npm ci --omit=dev --workspace=api --workspace=sdk
 COPY --from=build /app/api/dist/ api/dist/
 EXPOSE 3001
+# Contract deployment records (scripts/deploy-contract.sh writes
+# deployments/deployment-<network>.json); /api/v1/version reads the expected
+# WASM hash from it (#1190).
+COPY deployments/ deployments/
+# The commit this image was built from, reported by /api/v1/version and as the
+# error-reporting release (#1189, #1190). Last, so it only busts this layer.
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
 CMD ["node", "api/dist/index.js"]

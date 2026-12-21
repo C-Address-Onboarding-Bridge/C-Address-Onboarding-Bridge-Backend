@@ -90,7 +90,7 @@ transactionsRouter.get('/', requireScopes('transactions:read'), async (req: Requ
 
   res.setHeader('X-Cache', res.getHeader('X-Cache') ?? 'MISS');
   res.json(result);
-}));
+});
 
 /**
  * Invalidate all transaction list cache entries.

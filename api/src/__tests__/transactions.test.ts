@@ -36,9 +36,15 @@ const mockReleaseFn = vi.fn();
 const mockConnectFn = vi.fn();
 const mockPoolQueryFn = vi.fn();
 
-vi.mock('../services/db', () => ({
-  getPool: vi.fn(),
-}));
+vi.mock('../services/db', () => {
+  const getPool = vi.fn();
+  // Reads go through getReadPool (#1197); with no replica it is the primary.
+  const getReadPool = vi.fn(() => {
+    const pool = getPool();
+    return pool ? { pool, target: 'primary', reason: 'no_replica' } : null;
+  });
+  return { getPool, getReadPool };
+});
 
 // Import after mocks
 import {

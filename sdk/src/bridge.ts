@@ -37,6 +37,13 @@ import {
   ValidationError,
 } from "./errors.js";
 import { PaginationHelper } from "./pagination.js";
+import { SDK_VERSION } from "./version.js";
+import {
+  evaluateCompatibility,
+  type ApiVersionInfo,
+  type CompatibilityExpectations,
+  type CompatibilityResult,
+} from "./compatibility.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -539,6 +546,27 @@ export class BridgeClient {
       undefined,
       options,
     );
+  }
+
+  /**
+   * Which build the API is and which contract and WASM it is pointed at
+   * (GET /api/v1/version, #1190). Public: needs no API key.
+   */
+  async getVersion(options?: RequestOptions): Promise<ApiVersionInfo> {
+    return this.request<ApiVersionInfo>("GET", "/api/v1/version", undefined, undefined, options);
+  }
+
+  /**
+   * Check that the API this client talks to is one it can work with: the same
+   * API release line as this SDK, and, when given, the expected network,
+   * contract id, WASM hash and minimum API version. Never throws for a
+   * mismatch: read `compatible` and `problems`.
+   */
+  async checkCompatibility(
+    expectations: CompatibilityExpectations = {},
+    options?: RequestOptions,
+  ): Promise<CompatibilityResult> {
+    return evaluateCompatibility(await this.getVersion(options), expectations, SDK_VERSION);
   }
 
   async health(): Promise<{ status: string }> {
