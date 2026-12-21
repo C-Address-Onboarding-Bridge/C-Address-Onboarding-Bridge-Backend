@@ -84,6 +84,17 @@ export class SorobanRestoreRequiredError extends SorobanSimulationError {
 }
 
 /** Result of preparing an unsigned funding transaction for the client to sign. */
+/** Result of simulating a batch funding transaction without submitting it (#1191). */
+export interface BatchDryRunSimulation {
+  success: boolean;
+  /** Archived ledger entries must be restored first. */
+  restoreRequired: boolean;
+  /** Resource fee the network would charge, in stroops. */
+  minResourceFee?: string;
+  latestLedger?: number;
+  error?: string;
+}
+
 export interface PreparedFundingTx {
   /** Base64-encoded unsigned transaction envelope the client must sign. */
   unsignedXdr: string;
@@ -345,6 +356,44 @@ export class SorobanService {
   async submitFundingTransaction(signedXdr: string): Promise<SorobanTxResponse> {
     validateXdr(signedXdr, { endpoint: 'fund' });
     return this.submitTransaction(signedXdr);
+  }
+
+  /**
+   * Dry run of a signed batch funding transaction (#1191): the same XDR
+   * validation as submitBatchFundingTransaction, then a simulation.
+   *
+   * Nothing is sent to the network, so the source account's sequence number
+   * (its nonce) is not consumed, and nothing is recorded: the replay-protection
+   * hash is only stored by submitTransaction once the network accepts a
+   * transaction. Simulation ignores signatures, so an envelope that would fail
+   * signature checks can still simulate successfully.
+   */
+  async simulateBatchFundingTransaction(signedXdr: string): Promise<BatchDryRunSimulation> {
+    validateXdr(signedXdr, { endpoint: 'batch' });
+    return tracer.startActiveSpan('contract.simulateBatchFunding', async (span) => {
+      try {
+        const envelope = xdr.TransactionEnvelope.fromXDR(signedXdr, 'base64');
+        const parsed = TransactionBuilder.fromXDR(envelope, this.networkPassphrase);
+        const tx: Transaction = parsed instanceof FeeBumpTransaction ? parsed.innerTransaction : parsed;
+        const simulation = await rpcPool.execute((server) => server.simulateTransaction(tx), 'simulateTransaction');
+        if (rpc.Api.isSimulationRestore(simulation)) {
+          return { success: false, restoreRequired: true, error: 'ledger entries must be restored before this transaction can run' };
+        }
+        if (!SorobanService.isSimulationSuccess(simulation)) {
+          const error = (simulation as { error?: unknown }).error;
+          return { success: false, restoreRequired: false, error: typeof error === 'string' ? error : 'simulation failed' };
+        }
+        const ok = simulation as unknown as { minResourceFee?: string; latestLedger?: number };
+        return {
+          success: true,
+          restoreRequired: false,
+          minResourceFee: ok.minResourceFee,
+          latestLedger: ok.latestLedger,
+        };
+      } finally {
+        span.end();
+      }
+    });
   }
 
   /**

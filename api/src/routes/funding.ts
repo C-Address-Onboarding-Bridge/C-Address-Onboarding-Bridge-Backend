@@ -112,7 +112,7 @@ fundingRouter.post('/prepare', fundEndpointRateLimit, idempotencyMiddleware, asy
           fee: prepared.fee,
         },
         actor,
-      ),
+      ); },
     );
 
     req.log?.info({ targetAddress: body.targetAddress, fee: prepared.fee }, 'fund prepare simulation completed');
@@ -158,7 +158,7 @@ fundingRouter.post('/', fundEndpointRateLimit, idempotencyMiddleware, async (req
         'transaction_submission_result',
         { txHash: result.hash, status: result.status, signedXdrHash: hashPayload(body.signedXdr), error: result.error },
         actor,
-      ),
+      ); },
     );
 
     req.log?.info({ txHash: result.hash, status: result.status }, 'fund transaction submitted');
@@ -191,50 +191,111 @@ fundingRouter.post('/', fundEndpointRateLimit, idempotencyMiddleware, async (req
 // (targets, token_addresses, amounts, memos), so the decoder now returns the
 // token per recipient too.  Cross-check it here when the body supplies one.
 
-fundingRouter.post('/batch', fundEndpointRateLimit, idempotencyMiddleware, async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    req.log?.info({ path: req.path }, 'batch fund transaction submission started');
-    const body = batchFundSchema.parse(req.body);
-    checkSize(body.signedXdr);
+/**
+ * `?dryRun=true` (#1191). Accepts true/false/1/0; anything else is a 400 so a
+ * typo can never silently turn a dry run into a real submission.
+ */
+function parseDryRun(raw: unknown): boolean | 'invalid' {
+  if (raw === undefined) return false;
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  return 'invalid';
+}
 
-    // #636: decode recipients from the XDR so the audit trail is honest.
-    const xdrRecipients = sorobanService.decodeRecipientsFromXdr(body.signedXdr);
+/**
+ * The batch validation path, shared by real submissions and dry runs (#1191):
+ * schema, XDR size, decoding the recipients from the XDR, and cross-checking
+ * them against the body. Sends the 400 and returns null on failure.
+ */
+function validateBatchRequest(
+  req: Request,
+  res: Response,
+): { body: z.infer<typeof batchFundSchema>; xdrRecipients: NonNullable<ReturnType<typeof sorobanService.decodeRecipientsFromXdr>> } | null {
+  const body = batchFundSchema.parse(req.body);
+  checkSize(body.signedXdr);
 
-    if (xdrRecipients === null) {
-      res.status(400).json({
-        error: 'xdr_decode_failed',
-        message: 'Could not decode recipients from signedXdr. Ensure the transaction encodes a batch_fund_c_address call.',
-      });
-      return;
-    }
+  // #636: decode recipients from the XDR so the audit trail is honest.
+  const xdrRecipients = sorobanService.decodeRecipientsFromXdr(body.signedXdr);
 
-    // Cross-check XDR recipients against the body to catch any mismatch.
-    if (xdrRecipients.length !== body.recipients.length) {
+  if (xdrRecipients === null) {
+    res.status(400).json({
+      error: 'xdr_decode_failed',
+      message: 'Could not decode recipients from signedXdr. Ensure the transaction encodes a batch_fund_c_address call.',
+    });
+    return null;
+  }
+
+  // Cross-check XDR recipients against the body to catch any mismatch.
+  if (xdrRecipients.length !== body.recipients.length) {
+    res.status(400).json({
+      error: 'recipient_mismatch',
+      message: `Recipient count mismatch: body declares ${body.recipients.length} but signedXdr encodes ${xdrRecipients.length}.`,
+    });
+    return null;
+  }
+
+  for (let i = 0; i < body.recipients.length; i++) {
+    const bodyR = body.recipients[i];
+    const xdrR = xdrRecipients[i];
+    if (bodyR.target !== xdrR.target || bodyR.amount !== xdrR.amount) {
       res.status(400).json({
         error: 'recipient_mismatch',
-        message: `Recipient count mismatch: body declares ${body.recipients.length} but signedXdr encodes ${xdrRecipients.length}.`,
+        message: `Recipient ${i} mismatch: body declares target=${bodyR.target} amount=${bodyR.amount} but signedXdr encodes target=${xdrR.target} amount=${xdrR.amount}.`,
       });
+      return null;
+    }
+    // #833: cross-check the token per recipient when the body supplies one.
+    if (bodyR.tokenAddress !== undefined && bodyR.tokenAddress !== xdrR.tokenAddress) {
+      res.status(400).json({
+        error: 'recipient_mismatch',
+        message: `Recipient ${i} token mismatch: body declares tokenAddress=${bodyR.tokenAddress} but signedXdr encodes tokenAddress=${xdrR.tokenAddress}.`,
+      });
+      return null;
+    }
+  }
+  return { body, xdrRecipients };
+}
+
+/**
+ * A dry run stores nothing, so it must not reserve or replay an idempotency
+ * key either: a later real submission with the same key has to run.
+ */
+function idempotencyUnlessDryRun(req: Request, res: Response, next: NextFunction): void {
+  if (parseDryRun(req.query.dryRun) === true) {
+    next();
+    return;
+  }
+  idempotencyMiddleware(req, res, next);
+}
+
+fundingRouter.post('/batch', fundEndpointRateLimit, idempotencyUnlessDryRun, async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const dryRun = parseDryRun(req.query.dryRun);
+    if (dryRun === 'invalid') {
+      res.status(400).json({ error: 'invalid_dry_run', message: 'dryRun must be true or false' });
       return;
     }
+    req.log?.info({ path: req.path, dryRun }, dryRun ? 'batch fund dry run started' : 'batch fund transaction submission started');
 
-    for (let i = 0; i < body.recipients.length; i++) {
-      const bodyR = body.recipients[i];
-      const xdrR = xdrRecipients[i];
-      if (bodyR.target !== xdrR.target || bodyR.amount !== xdrR.amount) {
-        res.status(400).json({
-          error: 'recipient_mismatch',
-          message: `Recipient ${i} mismatch: body declares target=${bodyR.target} amount=${bodyR.amount} but signedXdr encodes target=${xdrR.target} amount=${xdrR.amount}.`,
-        });
-        return;
-      }
-      // #833: cross-check the token per recipient when the body supplies one.
-      if (bodyR.tokenAddress !== undefined && bodyR.tokenAddress !== xdrR.tokenAddress) {
-        res.status(400).json({
-          error: 'recipient_mismatch',
-          message: `Recipient ${i} token mismatch: body declares tokenAddress=${bodyR.tokenAddress} but signedXdr encodes tokenAddress=${xdrR.tokenAddress}.`,
-        });
-        return;
-      }
+    const validated = validateBatchRequest(req, res);
+    if (!validated) return;
+    const { body, xdrRecipients } = validated;
+
+    if (dryRun) {
+      // #1191: validated exactly like a submission, then simulated. Nothing is
+      // submitted, audited, counted in funding metrics or cached, and the
+      // account's sequence number is untouched.
+      const simulation = await sorobanService.simulateBatchFundingTransaction(body.signedXdr);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).json({
+        dryRun: true,
+        valid: true,
+        recipientCount: xdrRecipients.length,
+        recipients: xdrRecipients,
+        signedXdrHash: hashPayload(body.signedXdr),
+        simulation,
+      });
+      return;
     }
 
     const result = await sorobanService.submitFundingTransaction(body.signedXdr);
@@ -262,7 +323,7 @@ fundingRouter.post('/batch', fundEndpointRateLimit, idempotencyMiddleware, async
           error: result.error,
         },
         actor,
-      ),
+      ); },
     );
 
     req.log?.info({ txHash: result.hash, status: result.status }, 'batch fund transaction submitted');
@@ -326,7 +387,7 @@ fundingRouter.post('/direct', fundEndpointRateLimit, idempotencyMiddleware, asyn
           error: result.error,
         },
         actor,
-      ),
+      ); },
     );
 
     req.log?.info({ txHash: result.hash, status: result.status }, 'direct fund transaction submitted');

@@ -30,6 +30,8 @@ import { metricsAuth, metricsRouter } from './routes/metrics';
 import { telemetryRouter } from './routes/telemetry';
 import { transactionsRouter } from './routes/transactions';
 import { adminRouter } from './routes/admin';
+import { createSelfTestRouter } from './routes/adminSelfTest';
+import { adminArchiveRouter } from './routes/adminArchive';
 import { rbacAuth, requireScopes, seedLegacyKeys, seedAdminKey } from './middleware/rbacAuth';
 import { registerWebhookVerifier, moonpayVerifier, transakVerifier } from './middleware/webhookVerification';
 import { compressionMiddleware } from './middleware/compression';
@@ -219,6 +221,10 @@ app.use('/api/v1/token', rbacAuth, requireScopes('token:read'), tierRateLimitMid
 app.use('/api/v2/token', rbacAuth, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
 app.use('/api/v1/transactions', rbacAuth, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
 app.use('/api/v2/transactions', rbacAuth, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
+// Live dependency self-test (#1193): admin scope (admin:keys) only, every check run per call.
+app.use('/api/v1/admin/self-test', rbacAuth, requireScopes('admin:keys'), createSelfTestRouter());
+// Cold-storage lookup for archived transactions (#1201).
+app.use('/api/v1/admin/archive', rbacAuth, requireScopes('admin:keys'), adminArchiveRouter);
 app.use('/api/v1/admin', rbacAuth, requireScopes('admin:write'), adminRouter);
 app.use('/api/v1/api-keys', rbacAuth, apiKeysRouter);
 app.use('/api/v1/webhooks', rbacAuth, webhookAdminRouter);

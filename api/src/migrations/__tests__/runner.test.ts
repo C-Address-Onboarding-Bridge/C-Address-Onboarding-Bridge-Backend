@@ -27,7 +27,9 @@ vi.mock('../../services/db', () => ({
 }));
 
 // Import AFTER the mock is registered.
-import { MigrationRunner } from '../runner';
+import { LEGACY_VERSION_RENAMES, MigrationRunner } from '../runner';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -68,6 +70,7 @@ function setupMigrateClient(
   {
     locked = true,
     appliedVersions = [] as string[],
+    appliedNames = {} as Record<string, string>,
   } = {},
 ) {
   let callCount = 0;
@@ -83,8 +86,8 @@ function setupMigrateClient(
     if (typeof sql === 'string' && sql.includes('CREATE TABLE IF NOT EXISTS')) {
       return Promise.resolve({ rows: [] });
     }
-    if (typeof sql === 'string' && sql.includes('SELECT version FROM schema_migrations')) {
-      return Promise.resolve({ rows: appliedVersions.map((v) => ({ version: v })) });
+    if (typeof sql === 'string' && /SELECT version(, name)? FROM schema_migrations/.test(sql)) {
+      return Promise.resolve({ rows: appliedVersions.map((v) => ({ version: v, name: appliedNames[v] })) });
     }
     if (
       typeof sql === 'string' &&
@@ -248,5 +251,73 @@ describe('MigrationRunner', () => {
       const migrations = (runner as unknown as { migrations: Migration[] }).migrations;
       expect(migrations.map((m) => m.version)).toEqual(['001', '002', '003']);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #1194: unique migration versions
+// ---------------------------------------------------------------------------
+
+describe('migration versions are unique (#1194)', () => {
+  const dir = path.join(__dirname, '..');
+  const files = readdirSync(dir).filter((f) => /^\d+_.+\.ts$/.test(f));
+  const prefix = (f: string) => f.split('_')[0]!;
+
+  it('no two migration files share a numeric prefix', () => {
+    const seen = new Map<string, string>();
+    const dupes: string[] = [];
+    for (const f of files) {
+      const p = prefix(f);
+      if (seen.has(p)) dupes.push(`${p}: ${seen.get(p)} and ${f}`);
+      seen.set(p, f);
+    }
+    expect(dupes).toEqual([]);
+  });
+
+  it("each file's declared version matches its file prefix", () => {
+    for (const f of files) {
+      const src = readFileSync(path.join(dir, f), 'utf8');
+      expect(src.match(/version:\s*'(\d+)'/)?.[1], f).toBe(prefix(f));
+    }
+  });
+
+  it('scripts/migrate.ts registers every migration file', () => {
+    const script = readFileSync(path.join(dir, '..', '..', 'scripts', 'migrate.ts'), 'utf8');
+    for (const f of files) {
+      expect(script, `${f} is not registered`).toContain(`/migrations/${f.replace(/\.ts$/, '')}'`);
+    }
+  });
+
+  it('register() refuses a second migration with the same version', () => {
+    const runner = new MigrationRunner();
+    runner.register(makeMigration('005', 'query_optimization_indexes'));
+    expect(() => runner.register(makeMigration('005', 'audit_event_types'))).toThrow(/005 is already registered/);
+  });
+
+  it('moves legacy rows to their new versions before deciding what to run', async () => {
+    mockClient = makeMockClient();
+    const runner = new MigrationRunner();
+    runner.register(makeMigration('005', 'query_optimization_indexes'));
+    setupMigrateClient(mockClient, { appliedVersions: [] });
+    await runner.migrate();
+    const updates = mockClient.query.mock.calls.filter(([sql]) => String(sql).includes('UPDATE schema_migrations SET version'));
+    expect(updates.map(([, params]) => params)).toEqual(LEGACY_VERSION_RENAMES.map((r) => [r.from, r.name, r.to]));
+    const selectIdx = mockClient.query.mock.calls.findIndex(([sql]) => /SELECT version, name FROM schema_migrations/.test(String(sql)));
+    const lastUpdateIdx = mockClient.query.mock.calls.reduce(
+      (last: number, [sql]: unknown[], i: number) => (String(sql).includes('UPDATE schema_migrations SET version') ? i : last),
+      -1,
+    );
+    expect(lastUpdateIdx).toBeLessThan(selectIdx);
+  });
+
+  it('refuses to migrate when a version was applied under another name', async () => {
+    mockClient = makeMockClient();
+    const runner = new MigrationRunner();
+    const m = makeMigration('005', 'query_optimization_indexes');
+    runner.register(m);
+    setupMigrateClient(mockClient, { appliedVersions: ['005'], appliedNames: { '005': 'something_else' } });
+    await expect(runner.migrate()).rejects.toThrow(/version 005 applied as "something_else"/);
+    expect(m.upCalled).toBe(false);
+    expect(mockClient.query.mock.calls.some(([sql]) => String(sql).trim() === 'ROLLBACK')).toBe(true);
   });
 });

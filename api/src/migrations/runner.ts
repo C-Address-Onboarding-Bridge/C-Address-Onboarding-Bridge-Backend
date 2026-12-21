@@ -33,6 +33,17 @@ export async function runDDLOnClient(sql: string, client: PoolClient): Promise<v
   await client.query(sql);
 }
 
+/**
+ * Migrations that once shared a version number with another migration and
+ * were renumbered (#1194). A database that recorded one of them under its old
+ * version has that row moved to the new version before anything runs, so the
+ * migration that legitimately owns the old version is not mistaken for applied.
+ */
+export const LEGACY_VERSION_RENAMES: ReadonlyArray<{ from: string; name: string; to: string }> = [
+  { from: '005', name: 'audit_event_types', to: '013' },
+  { from: '007', name: 'webhook_persistence', to: '012' },
+];
+
 /** Fixed advisory lock key used to serialise concurrent migrate() calls. */
 const ADVISORY_LOCK_KEY = 7483920;
 
@@ -44,7 +55,6 @@ export class MigrationRunner {
    * persisted in the `schema_migrations` Postgres table. The parameter is
    * kept for backward-compatibility only.
    */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   constructor(_stateFile?: string) {
     // stateFile intentionally unused — state is stored in the database.
   }
@@ -107,6 +117,14 @@ export class MigrationRunner {
   // ---------------------------------------------------------------------------
 
   register(migration: Migration): this {
+    // #1194: applied state is keyed by version alone, so a second migration
+    // with the same version would be silently skipped as "already applied".
+    const clash = this.migrations.find((m) => m.version === migration.version);
+    if (clash) {
+      throw new Error(
+        `migration version ${migration.version} is already registered (${clash.name}); cannot also register ${migration.name}`,
+      );
+    }
     this.migrations.push(migration);
     this.migrations.sort((a, b) => a.version.localeCompare(b.version));
     return this;
@@ -139,10 +157,30 @@ export class MigrationRunner {
 
       await this.ensureTable(client);
 
+      // #1194: move rows recorded under a since-renumbered version.
+      for (const r of LEGACY_VERSION_RENAMES) {
+        await client.query(
+          `UPDATE schema_migrations SET version = $3
+             WHERE version = $1 AND name = $2
+               AND NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version = $3)`,
+          [r.from, r.name, r.to],
+        );
+      }
+
       // Fetch currently applied versions while holding the lock.
-      const appliedResult = await client.query<{ version: string }>(
-        'SELECT version FROM schema_migrations',
+      const appliedResult = await client.query<{ version: string; name: string }>(
+        'SELECT version, name FROM schema_migrations',
       );
+      // A version recorded under a different name means the database ran some
+      // other migration with this number: skipping would leave this one unrun.
+      for (const row of appliedResult.rows) {
+        const registered = this.migrations.find((m) => m.version === row.version);
+        if (registered && row.name && registered.name !== row.name) {
+          throw new Error(
+            `schema_migrations has version ${row.version} applied as "${row.name}", but the registered migration ${row.version} is "${registered.name}". Resolve this by hand before migrating.`,
+          );
+        }
+      }
       const appliedSet = new Set(appliedResult.rows.map((r) => r.version));
 
       for (const migration of this.migrations) {
