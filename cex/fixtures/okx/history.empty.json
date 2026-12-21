@@ -1,0 +1,11 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/api/v5/asset/withdrawal-history"
+  },
+  "body": {
+    "code": "0",
+    "msg": "",
+    "data": []
+  }
+}

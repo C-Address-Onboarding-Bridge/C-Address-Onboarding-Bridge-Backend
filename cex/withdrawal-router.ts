@@ -144,56 +144,15 @@ export function parseCexWithdrawalMemo(memo: string): { exchangeName?: string; t
   return { exchangeName: match[1], targetSuffix: match[2] };
 }
 
-/**
- * Thrown when `postToExchange` times out before the exchange responds.
- * Signals that the outcome is **unknown** — the exchange may have processed
- * the request despite not replying in time.
- */
-export class ExchangeTimeoutError extends Error {
-  readonly isTimeout = true as const;
-  constructor(url: string, timeoutMs: number) {
-    super(`Exchange POST to ${url} timed out after ${timeoutMs} ms — outcome unknown`);
-    this.name = 'ExchangeTimeoutError';
-  }
-}
-
-/**
- * POSTs to an exchange endpoint, aborting after `timeoutMs` (default 15 s).
- *
- * **Throws `ExchangeTimeoutError`** on abort so callers can distinguish a
- * network timeout (outcome unknown) from a definitive exchange rejection.
- * Any other network-level error is re-thrown as-is.
- */
-async function postToExchange(
-  url: string,
-  headers: Record<string, string>,
-  body: string,
-  timeoutMs = 15_000,
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    return await fetch(url, { method: 'POST', headers, body, signal: controller.signal });
-  } catch (err) {
-    // AbortError means OUR timer fired — the connection was cut by us, not the
-    // exchange. The exchange may have processed the request already.
-    if (controller.signal.aborted) {
-      throw new ExchangeTimeoutError(url, timeoutMs);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * Returns `true` when an error is a network-level abort/timeout that means the
- * exchange outcome is unknown (safe to call repeatedly).
- */
-export function isTimeoutError(err: unknown): err is ExchangeTimeoutError {
-  return err instanceof ExchangeTimeoutError;
-}
+// Shared HTTP/timeout/idempotency-key primitives live in ./http so adapter
+// modules (okx.ts, bybit.ts) can import them without a module cycle.
+export {
+  ExchangeTimeoutError,
+  clientOrderIdFor,
+  getFromExchange,
+  isTimeoutError,
+  postToExchange,
+} from './http';
 
 /** Generate Kraken's REST API-Sign value for a URL path and form-encoded body. */
 export function createKrakenApiSignature(

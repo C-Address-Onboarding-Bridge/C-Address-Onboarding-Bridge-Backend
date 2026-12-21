@@ -798,6 +798,13 @@ Architectural decisions are documented in [docs/adr/README.md](docs/adr/README.m
 | `BINANCE_API_KEY` / `BINANCE_API_SECRET` | For Binance withdrawals | — | Binance API credentials |
 | `COINBASE_API_KEY` / `COINBASE_API_SECRET` | For Coinbase withdrawals | — | Coinbase API credentials |
 | `KRAKEN_API_KEY` / `KRAKEN_API_SECRET` | For Kraken withdrawals | — | Kraken API credentials |
+| `OKX_API_KEY` / `OKX_API_SECRET` / `OKX_API_PASSPHRASE` | For OKX withdrawals | — | OKX v5 API credentials |
+| `OKX_API_BASE_URL` | No | `https://www.okx.com` | OKX v5 API base URL |
+| `BYBIT_API_KEY` / `BYBIT_API_SECRET` | For Bybit withdrawals | — | Bybit v5 API credentials |
+| `BYBIT_API_BASE_URL` | No | `https://api.bybit.com` | Bybit v5 API base URL |
+| `JOB_CEX_RECONCILIATION_INTERVAL_MS` | No | `60000` | Interval between ambiguous-withdrawal reconciliation passes |
+| `CEX_RECONCILIATION_ALERT_ATTEMPTS` | No | `5` | Inconclusive reconciliation attempts before an unresolved-withdrawal alert |
+| `JOB_CONCURRENCY_CEX_RECONCILIATION` | No | `1` | Worker concurrency for the reconciliation job |
 | `CORS_ORIGINS` | No | — (all origins) | Comma-separated list of allowed CORS origins; leave empty to allow all (development only) |
 | `PORT` | No | `3001` | API server port |
 | `HOST` | No | `0.0.0.0` | API server host |

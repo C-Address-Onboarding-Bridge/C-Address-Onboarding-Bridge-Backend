@@ -1,0 +1,11 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/v5/asset/withdraw/withdraw"
+  },
+  "body": {
+    "retCode": 10001,
+    "retMsg": "withdraw amount error",
+    "result": {}
+  }
+}

@@ -5,6 +5,7 @@ import { createProducerRedisConnection } from './connection';
 export type JobName =
   | 'cache-warmup'
   | 'metrics-compute'
+  | 'cex-reconcile'
   | 'async-audit-log'
   | 'async-analytics'
   | 'async-metrics'
@@ -80,9 +81,15 @@ export interface WebhookRetryData {
   attemptNumber: number;
 }
 
+export interface CexReconcileData {
+  /** Epoch ms of the scheduling tick; used for observability only. */
+  triggeredAt: number;
+}
+
 export type JobData =
   | CacheWarmupData
   | MetricsData
+  | CexReconcileData
   | AuditLogJobData
   | AnalyticsJobData
   | PipelineMetricsJobData
@@ -121,6 +128,7 @@ function makeCriticalOptions(): QueueOptions {
 let _queues: {
   cacheWarmup: Queue<CacheWarmupData>;
   metrics: Queue<MetricsData>;
+  cexReconcile: Queue<CexReconcileData>;
   asyncCritical: Queue<AuditLogJobData>;
   asyncPipeline: Queue<AnalyticsJobData | PipelineMetricsJobData>;
   webhookRetry: Queue<WebhookRetryData>;
@@ -133,6 +141,7 @@ function getQueues() {
     const criticalOpts = makeCriticalOptions();
     const cacheWarmup = new Queue<CacheWarmupData>('cache-warmup', opts);
     const metrics = new Queue<MetricsData>('metrics-compute', opts);
+    const cexReconcile = new Queue<CexReconcileData>('cex-reconcile', opts);
     const asyncCritical = new Queue<AuditLogJobData>('async-critical', criticalOpts);
     const asyncPipeline = new Queue<AnalyticsJobData | PipelineMetricsJobData>('async-pipeline', opts);
     const webhookRetry = new Queue<WebhookRetryData>('webhook-retry', {
@@ -147,10 +156,11 @@ function getQueues() {
     _queues = {
       cacheWarmup,
       metrics,
+      cexReconcile,
       asyncCritical,
       asyncPipeline,
       webhookRetry,
-      all: [cacheWarmup, metrics, asyncCritical, asyncPipeline, webhookRetry],
+      all: [cacheWarmup, metrics, cexReconcile, asyncCritical, asyncPipeline, webhookRetry],
     };
   }
   return _queues;
@@ -194,6 +204,20 @@ export async function scheduleRecurringJobs(): Promise<void> {
     { period: 'hourly' },
     { repeat: { every: config.jobs.metricsIntervalMs } },
   );
+
+  // #1234: reconcile ambiguous CEX withdrawals on a fixed cadence. BullMQ's
+  // stable repeat key makes this scheduling idempotent across restarts.
+  await queues.cexReconcile.add(
+    'cex-reconcile',
+    { triggeredAt: Date.now() },
+    { repeat: { every: config.jobs.cexReconciliationIntervalMs } },
+  );
+}
+
+/** Enqueues a single out-of-band reconciliation pass (#1234). */
+export async function enqueueCexReconciliation(): Promise<void> {
+  const queues = getQueues();
+  await queues.cexReconcile.add('cex-reconcile', { triggeredAt: Date.now() });
 }
 
 export async function enqueueAuditLog(data: AuditLogJobData): Promise<void> {

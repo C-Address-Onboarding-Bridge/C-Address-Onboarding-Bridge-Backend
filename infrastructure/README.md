@@ -26,6 +26,13 @@ terraform plan -var environment=<env>
 terraform apply -var environment=<env>
 ```
 
+## Network topology
+
+The VPC, public/private subnets and least-privilege security groups are
+defined in `network.tf`; see [docs/network-topology.md](../docs/network-topology.md)
+for the diagram and the reachability rules (database and Redis are only
+reachable from the API service security group inside the private subnets).
+
 ## Backend configuration
 
 The S3 backend (`infrastructure/main.tf`) defines the bucket, region,

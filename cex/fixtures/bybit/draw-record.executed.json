@@ -1,0 +1,21 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/v5/asset/draw-record/list"
+  },
+  "body": {
+    "retCode": 0,
+    "retMsg": "SUCCESS",
+    "result": {
+      "list": [
+        {
+          "orderId": "8b8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f",
+          "coin": "XLM",
+          "amount": "1",
+          "status": 6,
+          "txid": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
+        }
+      ]
+    }
+  }
+}

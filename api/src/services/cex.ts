@@ -85,8 +85,9 @@ export function toWholeUnits(amount: string, asset: string): string {
 
 /**
  * Routes withdrawal requests to exchange-specific handlers.
- * Supports Binance, Coinbase, Kraken, and a generic endpoint out of the box.
- * Additional exchanges can be registered via `registerExchange`.
+ * Supports Binance, Coinbase, Kraken, OKX (#1230), Bybit (#1231) and a
+ * generic endpoint out of the box. Additional exchanges can be registered
+ * via `registerExchange`.
  */
 export class CexRoutingService {
   private exchangeHandlers: Map<string, ExchangeHandler> = new Map();
@@ -99,6 +100,8 @@ export class CexRoutingService {
     this.exchangeHandlers.set('binance', this.handleBinance.bind(this));
     this.exchangeHandlers.set('coinbase', this.handleCoinbase.bind(this));
     this.exchangeHandlers.set('kraken', this.handleKraken.bind(this));
+    this.exchangeHandlers.set('okx', this.handleOkx.bind(this));
+    this.exchangeHandlers.set('bybit', this.handleBybit.bind(this));
     this.exchangeHandlers.set('generic', this.handleGeneric.bind(this));
   }
 
@@ -346,6 +349,162 @@ export class CexRoutingService {
       return {
         status: isTimeout ? 'unknown' : 'failed',
         withdrawalId: `kraken-${Date.now()}`,
+      };
+    }
+  }
+
+  /** OKX: `OK-ACCESS-*` headers, HMAC-SHA256(timestamp+method+path+body) as base64. */
+  private signOkx(
+    method: 'GET' | 'POST',
+    requestPath: string,
+    body: string,
+  ): Record<string, string> {
+    const timestamp = new Date().toISOString();
+    const signature = crypto
+      .createHmac('sha256', config.cex.okx.apiSecret)
+      .update(`${timestamp}${method}${requestPath}${body}`)
+      .digest('base64');
+    return {
+      'Content-Type': 'application/json',
+      'OK-ACCESS-KEY': config.cex.okx.apiKey,
+      'OK-ACCESS-SIGN': signature,
+      'OK-ACCESS-TIMESTAMP': timestamp,
+      'OK-ACCESS-PASSPHRASE': config.cex.okx.passphrase,
+    };
+  }
+
+  /** Bybit: `X-BAPI-*` headers, HMAC-SHA256(timestamp+apiKey+recvWindow+payload) as hex. */
+  private signBybit(payload: string): Record<string, string> {
+    const timestamp = String(Date.now());
+    const recvWindow = '5000';
+    const signature = crypto
+      .createHmac('sha256', config.cex.bybit.apiSecret)
+      .update(`${timestamp}${config.cex.bybit.apiKey}${recvWindow}${payload}`)
+      .digest('hex');
+    return {
+      'Content-Type': 'application/json',
+      'X-BAPI-API-KEY': config.cex.bybit.apiKey,
+      'X-BAPI-SIGN': signature,
+      'X-BAPI-TIMESTAMP': timestamp,
+      'X-BAPI-RECV-WINDOW': recvWindow,
+      'X-BAPI-SIGN-TYPE': '0',
+    };
+  }
+
+  /**
+   * Deterministic client order id for a withdrawal request, scoped to the
+   * exchange. Sent to exchanges that support one (OKX `clientId`,
+   * Binance `withdrawOrderId`) so retries de-duplicate instead of double-send.
+   */
+  private clientOrderIdFor(exchange: string, req: CexWithdrawalRequest): string {
+    return `bridge-${crypto
+      .createHash('sha256')
+      .update(`${exchange}:${req.targetCAddress}:${req.sourceAsset}:${req.amount}:${req.targetNetwork}`)
+      .digest('hex')
+      .slice(0, 32)}`;
+  }
+
+  /** OKX `chain` parameter (e.g. `XLM-Stellar`) for an on-chain withdrawal. */
+  private okxChain(req: CexWithdrawalRequest): string {
+    if (req.targetNetwork.toLowerCase() === 'stellar') return `${req.sourceAsset.toUpperCase()}-Stellar`;
+    return req.targetNetwork;
+  }
+
+  /** Bybit `chain` parameter (e.g. `Stellar (XLM)`) for an on-chain withdrawal. */
+  private bybitChain(req: CexWithdrawalRequest): string {
+    if (req.targetNetwork.toLowerCase() === 'stellar') return `Stellar (${req.sourceAsset.toUpperCase()})`;
+    return req.targetNetwork;
+  }
+
+  private async handleOkx(req: CexWithdrawalRequest): Promise<CexWithdrawalResponse> {
+    const requestPath = '/api/v5/asset/withdrawal';
+    // #1230: idempotency via a deterministic client order id (`clientId`).
+    const clientOrderId = this.clientOrderIdFor('okx', req);
+    const body = JSON.stringify({
+      ccy: req.sourceAsset.toUpperCase(),
+      amt: toWholeUnits(req.amount, req.sourceAsset),
+      dest: '4',
+      toAddr: req.targetCAddress,
+      chain: this.okxChain(req),
+      clientId: clientOrderId,
+      ...(req.memo ? { memo: req.memo } : {}),
+    });
+
+    try {
+      const res = await this.postToExchange(
+        `${config.cex.okx.baseUrl}${requestPath}`,
+        this.signOkx('POST', requestPath, body),
+        body,
+      );
+
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`okx withdrawal failed (${res.status}): ${text}`);
+      }
+
+      const data = (await res.json()) as { code?: string; msg?: string; data?: Array<{ wdId?: string }> };
+      if (data.code !== '0') {
+        throw new Error(`okx withdrawal failed: ${data.msg ?? 'unknown error'}`);
+      }
+
+      const wdId = data.data?.[0]?.wdId ?? clientOrderId;
+      return {
+        status: 'pending',
+        withdrawalId: `okx-${wdId}`,
+        exchangeTxId: wdId,
+      };
+    } catch (err) {
+      const isTimeout = (err as { name?: string })?.name === 'AbortError'
+        || (err instanceof Error && err.message.includes('timed out'));
+      console.error('okx API error (no secrets logged):', (err instanceof Error) ? err.message : String(err));
+      return {
+        status: isTimeout ? 'unknown' : 'failed',
+        withdrawalId: `okx-${clientOrderId}`,
+      };
+    }
+  }
+
+  private async handleBybit(req: CexWithdrawalRequest): Promise<CexWithdrawalResponse> {
+    const clientOrderId = this.clientOrderIdFor('bybit', req);
+    const body = JSON.stringify({
+      coin: req.sourceAsset.toUpperCase(),
+      chain: this.bybitChain(req),
+      address: req.targetCAddress,
+      amount: toWholeUnits(req.amount, req.sourceAsset),
+      timestamp: Date.now(),
+      ...(req.memo ? { tag: req.memo } : {}),
+    });
+
+    try {
+      const res = await this.postToExchange(
+        `${config.cex.bybit.baseUrl}/v5/asset/withdraw/withdraw`,
+        this.signBybit(body),
+        body,
+      );
+
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`bybit withdrawal failed (${res.status}): ${text}`);
+      }
+
+      const data = (await res.json()) as { retCode?: number; retMsg?: string; result?: { orderId?: string } };
+      if (data.retCode !== 0) {
+        throw new Error(`bybit withdrawal failed: ${data.retMsg ?? String(data.retCode)}`);
+      }
+
+      const orderId = data.result?.orderId ?? clientOrderId;
+      return {
+        status: 'pending',
+        withdrawalId: `byt-${orderId}`,
+        exchangeTxId: orderId,
+      };
+    } catch (err) {
+      const isTimeout = (err as { name?: string })?.name === 'AbortError'
+        || (err instanceof Error && err.message.includes('timed out'));
+      console.error('bybit API error (no secrets logged):', (err instanceof Error) ? err.message : String(err));
+      return {
+        status: isTimeout ? 'unknown' : 'failed',
+        withdrawalId: `byt-${clientOrderId}`,
       };
     }
   }

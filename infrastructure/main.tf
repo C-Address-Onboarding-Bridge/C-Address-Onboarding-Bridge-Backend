@@ -38,10 +38,14 @@ resource "aws_db_instance" "postgres" {
 
   deletion_protection = var.environment == "production"
 
+  # #1241: the database sits in the private subnets and its security group
+  # only accepts PostgreSQL traffic from the service security group, so it is
+  # never publicly reachable.
+  publicly_accessible    = false
   storage_encrypted       = true
   backup_retention_period = 7
-  vpc_security_group_ids  = [var.db_security_group_id]
-  db_subnet_group_name    = var.db_subnet_group_name
+  vpc_security_group_ids  = [aws_security_group.database.id]
+  db_subnet_group_name    = aws_db_subnet_group.main.name
 }
 
 locals {
@@ -60,8 +64,8 @@ resource "aws_elasticache_replication_group" "redis" {
   auto_minor_version_upgrade = true
   node_type                  = var.redis_node_type
   port                       = 6379
-  subnet_group_name          = var.redis_subnet_group_name
-  security_group_ids         = [var.redis_security_group_id]
+  subnet_group_name          = aws_elasticache_subnet_group.main.name
+  security_group_ids         = [aws_security_group.redis.id]
   at_rest_encryption_enabled = true
   transit_encryption_enabled = true
   auth_token                 = var.redis_auth_token

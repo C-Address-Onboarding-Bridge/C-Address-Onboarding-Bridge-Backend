@@ -34,14 +34,36 @@ variable "redis_node_type" {
   default     = "cache.t3.micro"
 }
 
-variable "redis_subnet_group_name" {
-  description = "ElastiCache subnet group name for the Redis replication group"
+# --- Network (#1241): every CIDR range is configurable per environment. -----
+
+variable "vpc_cidr" {
+  description = "CIDR block for the bridge VPC."
   type        = string
+  default     = "10.20.0.0/16"
 }
 
-variable "redis_security_group_id" {
-  description = "VPC security group ID for Redis access"
-  type        = string
+variable "public_subnet_cidrs" {
+  description = "CIDR blocks for the public subnets (load balancer / NAT egress path), one per AZ."
+  type        = list(string)
+  default     = ["10.20.0.0/24", "10.20.1.0/24"]
+}
+
+variable "private_subnet_cidrs" {
+  description = "CIDR blocks for the private subnets (API tasks, database, cache), one per AZ."
+  type        = list(string)
+  default     = ["10.20.8.0/24", "10.20.9.0/24"]
+}
+
+variable "service_ingress_cidrs" {
+  description = "CIDR blocks allowed to reach the API service port. Restrict this to the load balancer / CloudFront ranges in production."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "service_port" {
+  description = "Port the bridge API listens on (must match the container's PORT)."
+  type        = number
+  default     = 3001
 }
 
 variable "redis_auth_token" {
@@ -58,16 +80,6 @@ variable "redis_auth_token" {
     condition     = can(regex("^[!#-.0-?A-~]+$", var.redis_auth_token))
     error_message = "redis_auth_token may only contain printable ASCII characters other than space, '/', '\"' and '@'."
   }
-}
-
-variable "db_security_group_id" {
-  description = "VPC security group ID for RDS database access"
-  type        = string
-}
-
-variable "db_subnet_group_name" {
-  description = "DB subnet group name for RDS"
-  type        = string
 }
 
 variable "cdn_api_origin_domain" {

@@ -1,0 +1,11 @@
+{
+  "http": {
+    "status": 400,
+    "url_suffix": "/api/v5/asset/withdrawal"
+  },
+  "body": {
+    "code": "50011",
+    "msg": "Withdrawal amount is below the minimum",
+    "data": []
+  }
+}
