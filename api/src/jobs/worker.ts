@@ -8,6 +8,7 @@ import { processMetrics } from './processors/metrics';
 import { processAuditLog } from './processors/asyncAuditLog';
 import { processAsyncPipeline } from './processors/asyncPipeline';
 import { processWebhookRetry } from './processors/webhookRetry';
+import { processPartitionMaintenance } from './processors/partitionMaintenance';
 
 const logger = pino({ level: config.logLevel });
 
@@ -33,6 +34,7 @@ export function startWorkers(): Worker[] {
     new Worker('async-critical', processAuditLog, makeWorkerOptions(config.jobs.concurrency.asyncCritical)),
     new Worker('async-pipeline', processAsyncPipeline, makeWorkerOptions(config.jobs.concurrency.asyncPipeline)),
     new Worker('webhook-retry', processWebhookRetry, makeWorkerOptions(config.jobs.concurrency.webhookRetry)),
+    new Worker('partition-maintenance', processPartitionMaintenance, makeWorkerOptions(1)),
   );
 
   workers.forEach(worker => {

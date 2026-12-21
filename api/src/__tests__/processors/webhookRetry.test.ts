@@ -31,6 +31,21 @@ vi.mock('../../jobs/queue', () => ({
   enqueueWebhookRetry,
 }));
 vi.mock('../../services/db', () => ({ getPool }));
+
+// Row-level security context (#1198) is covered against real Postgres in
+// tenantRls.db.test.ts; here it is a pass-through to the pooled client.
+vi.mock('../../services/tenantDb', () => {
+  const run = async (pool: any, fn: (c: any) => unknown) => {
+    if (typeof pool.connect !== 'function') return fn(pool);
+    const client = await pool.connect();
+    try { return await fn(client); } finally { client.release?.(); }
+  };
+  return {
+    withTenant: (pool: any, _tenant: string, fn: (c: any) => unknown) => run(pool, fn),
+    withSystemAccess: (pool: any, fn: (c: any) => unknown) => run(pool, fn),
+  };
+});
+
 vi.mock('../../logger', () => ({ logger }));
 vi.mock('node:dns/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:dns/promises')>();

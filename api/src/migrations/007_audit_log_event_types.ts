@@ -1,4 +1,5 @@
-import { Migration, runDDL } from './runner';
+import type { PoolClient } from 'pg';
+import { Migration, runDDLOnClient } from './runner';
 
 /**
  * Migration 007: extend audit_log_entries.event_type CHECK constraint to cover
@@ -15,7 +16,7 @@ export const migration007: Migration = {
   version: '007',
   name: 'audit_log_event_types',
 
-  async up() {
+  async up(client: PoolClient) {
     const schema = `
       ALTER TABLE audit_log_entries
         DROP CONSTRAINT IF EXISTS audit_log_entries_event_type_check;
@@ -35,10 +36,10 @@ export const migration007: Migration = {
             'webhook_delivery'
           ));
     `;
-    await runDDL(schema);
+    await runDDLOnClient(schema, client);
   },
 
-  async down() {
+  async down(client: PoolClient) {
     const rollback = `
       ALTER TABLE audit_log_entries
         DROP CONSTRAINT IF EXISTS audit_log_entries_event_type_check;
@@ -53,6 +54,6 @@ export const migration007: Migration = {
             'webhook_delivery'
           ));
     `;
-    await runDDL(rollback);
+    await runDDLOnClient(rollback, client);
   },
 };

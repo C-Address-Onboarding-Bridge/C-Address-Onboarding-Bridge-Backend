@@ -1,6 +1,7 @@
 import { config } from '../config';
 import { logger } from '../logger';
 import { getPool } from './db';
+import { withSystemAccess, withTenant } from './tenantDb';
 
 /**
  * Maximum fee in basis points enforced by the Soroban bridge contract
@@ -40,6 +41,8 @@ export interface TransactionQueryParams {
    * unless the caller holds `transactions:read:all`.
    */
   apiKeyId?: string;
+  /** Run across all tenants (operator wide-read scope). Otherwise rows are limited to `apiKeyId` by row-level security (#1198). */
+  allTenants?: boolean;
 }
 
 export interface FeeConfigState {
@@ -157,18 +160,18 @@ export async function listTransactions(params: TransactionQueryParams = {}): Pro
                LIMIT $${idx++} OFFSET $${idx++}`;
   values.push(fetchLimit, offset);
 
-  const client = await pool.connect();
-  try {
-    const result = await client.query<Record<string, unknown>>(sql, values);
-    const rows = result.rows;
-    const hasMore = rows.length > limit;
-    const page = hasMore ? rows.slice(0, limit) : rows;
-    const data = page.map(rowToRecord);
-    const nextCursor = hasMore ? (data[data.length - 1]?.id ?? null) : null;
-    return { data, nextCursor, hasMore };
-  } finally {
-    client.release();
-  }
+  // Row-level security (#1198): the explicit WHERE above stays, and the
+  // database enforces the same scope underneath it.
+  const run = (client: { query: typeof pool.query }) => client.query<Record<string, unknown>>(sql, values);
+  const result = params.allTenants
+    ? await withSystemAccess(pool, run)
+    : await withTenant(pool, params.apiKeyId ?? '', run);
+  const rows = result.rows;
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const data = page.map(rowToRecord);
+  const nextCursor = hasMore ? (data[data.length - 1]?.id ?? null) : null;
+  return { data, nextCursor, hasMore };
 }
 
 /**
@@ -204,10 +207,12 @@ export async function getTransactionStats(): Promise<{
     return { total: 0, byStatus: { pending: 0, success: 0, failed: 0 } };
   }
 
-  const client = await pool.connect();
-  try {
-    const result = await client.query<{ status: string; count: string }>(
-      `SELECT status, COUNT(*)::TEXT AS count FROM transactions GROUP BY status`,
+  // Operator-wide aggregate: spans tenants on purpose (#1198).
+  {
+    const result = await withSystemAccess(pool, (client) =>
+      client.query<{ status: string; count: string }>(
+        `SELECT status, COUNT(*)::TEXT AS count FROM transactions GROUP BY status`,
+      ),
     );
     const byStatus: Record<TransactionStatus, number> = { pending: 0, success: 0, failed: 0 };
     let total = 0;
@@ -218,8 +223,6 @@ export async function getTransactionStats(): Promise<{
       total += n;
     }
     return { total, byStatus };
-  } finally {
-    client.release();
   }
 }
 

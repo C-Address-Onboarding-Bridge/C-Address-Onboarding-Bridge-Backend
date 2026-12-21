@@ -9,6 +9,8 @@ on:
       - 'scripts/blue-green-deploy.sh'
       - 'scripts/test-deploy-rollback.sh'
       - 'scripts/check-expand-only-migrations.mjs'
+      - 'scripts/check-expand-only-migrations.test.mjs'
+      - 'scripts/__fixtures__/bad-migrations/**'
       - 'api/src/migrations/**'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/deploy-scripts.yml'
@@ -19,6 +21,8 @@ on:
       - 'scripts/blue-green-deploy.sh'
       - 'scripts/test-deploy-rollback.sh'
       - 'scripts/check-expand-only-migrations.mjs'
+      - 'scripts/check-expand-only-migrations.test.mjs'
+      - 'scripts/__fixtures__/bad-migrations/**'
       - 'api/src/migrations/**'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/deploy-scripts.yml'
@@ -37,8 +41,11 @@ jobs:
       - name: ShellCheck
         run: shellcheck -S warning scripts/deploy-api.sh scripts/blue-green-deploy.sh scripts/test-deploy-rollback.sh
 
-      - name: Expand-only migration check
+      - name: Migration lint
         run: node scripts/check-expand-only-migrations.mjs
+
+      - name: Migration lint tests
+        run: node --test scripts/check-expand-only-migrations.test.mjs
 
       - name: Deploy and rollback paths
         run: bash scripts/test-deploy-rollback.sh

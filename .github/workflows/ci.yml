@@ -46,6 +46,61 @@ jobs:
         working-directory: contracts/onboarding-bridge
         run: cargo build --target wasm32v1-none --release
 
+  migration-lint:
+    name: Migration lint
+    # Expand/contract rules for api/src/migrations (#1195). Reads files only;
+    # no install needed. See docs/expand-contract-migrations.md.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Lint migrations
+        run: node scripts/check-expand-only-migrations.mjs
+
+      - name: Linter tests (includes a deliberately bad migration)
+        run: node --test scripts/check-expand-only-migrations.test.mjs
+
+  db-integration:
+    name: Database integration (Postgres)
+    # Real-Postgres tests: the upgrade test from migration 001 with seeded data
+    # (#1200), row-level security policies (#1198) and monthly partitions
+    # (#1196). Each test file creates and drops its own database.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: api
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js environment
+        uses: ./.github/actions/setup-node-env
+
+      - name: Database tests
+        run: >-
+          npx vitest run
+          src/migrations/__tests__/upgrade.db.test.ts
+          src/__tests__/db/tenantRls.db.test.ts
+          src/__tests__/db/partitions.db.test.ts
+
   api-server:
     name: API Server
     runs-on: ubuntu-latest

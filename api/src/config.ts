@@ -230,6 +230,16 @@ export const config = {
       asyncPipeline: parseInt(process.env.JOB_CONCURRENCY_ASYNC_PIPELINE || '10', 10),
     },
   },
+  // Monthly partitions (#1196): see docs/database.md. Retention is off unless set.
+  partitions: {
+    monthsAhead: parseInt(process.env.PARTITION_MONTHS_AHEAD || '3', 10),
+    retentionMonthsTransactions: process.env.PARTITION_RETENTION_MONTHS_TRANSACTIONS
+      ? parseInt(process.env.PARTITION_RETENTION_MONTHS_TRANSACTIONS, 10)
+      : undefined,
+    retentionMonthsAudit: process.env.PARTITION_RETENTION_MONTHS_AUDIT
+      ? parseInt(process.env.PARTITION_RETENTION_MONTHS_AUDIT, 10)
+      : undefined,
+  },
   asyncPipeline: {
     // #1052: the pipeline can only work when a Redis URL is configured.
     // Previously it was 'on' by default and enqueued to localhost:6379

@@ -1,4 +1,5 @@
-import { Migration, runDDL } from './runner';
+import type { PoolClient } from 'pg';
+import { Migration, runDDLOnClient } from './runner';
 
 /**
  * Migration 008 — Drop indexes made redundant by migration 005 (issue #1071)
@@ -34,13 +35,13 @@ export const migration008: Migration = {
   version: '008',
   name: 'drop_redundant_indexes',
 
-  async up() {
-    await runDDL(REDUNDANT_INDEXES.map((name) => `DROP INDEX IF EXISTS ${name};`).join('\n'));
+  async up(client: PoolClient) {
+    await runDDLOnClient(REDUNDANT_INDEXES.map((name) => `DROP INDEX IF EXISTS ${name};`).join('\n'), client);
   },
 
-  async down() {
+  async down(client: PoolClient) {
     // Recreate the indexes exactly as 001, 004 and 005 defined them.
-    await runDDL(`
+    await runDDLOnClient(`
       CREATE INDEX IF NOT EXISTS idx_transactions_status ON transactions (status);
       CREATE INDEX IF NOT EXISTS idx_transactions_hash   ON transactions (tx_hash);
       CREATE INDEX IF NOT EXISTS idx_transactions_source ON transactions (source_addr);
@@ -51,6 +52,6 @@ export const migration008: Migration = {
         ON audit_log_entries (event_type, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_audit_actor_time
         ON audit_log_entries (actor, created_at DESC);
-    `);
+    `, client);
   },
 };

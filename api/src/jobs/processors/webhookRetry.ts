@@ -2,6 +2,7 @@ import { Job } from 'bullmq';
 import { randomUUID } from 'crypto';
 import { enqueueWebhookRetry, WEBHOOK_RETRY_DELAYS_MS, type WebhookRetryData } from '../queue';
 import { getPool } from '../../services/db';
+import { withSystemAccess } from '../../services/tenantDb';
 import { logger } from '../../logger';
 import { BlockedAddressError, safeWebhookFetch } from '../../services/webhookSecurity';
 import {
@@ -41,9 +42,12 @@ async function loadActiveRegistration(registrationId: string): Promise<ActiveReg
     return null;
   }
   try {
-    const { rows } = await pool.query<{ url: string; secret: string; active: boolean }>(
-      `SELECT url, secret, active FROM webhook_registrations WHERE id = $1`,
-      [registrationId],
+    // Retries run outside any request, across tenants (#1198).
+    const { rows } = await withSystemAccess(pool, (client) =>
+      client.query<{ url: string; secret: string; active: boolean }>(
+        `SELECT url, secret, active FROM webhook_registrations WHERE id = $1`,
+        [registrationId],
+      ),
     );
     const row = rows[0];
     if (!row) {

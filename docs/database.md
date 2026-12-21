@@ -331,6 +331,17 @@ Avoid adding indexes for every filter in isolation. Each write to `transactions`
 | `002` | `api_keys_schema` | `api/src/migrations/002_api_keys_schema.ts` | API key metadata and API key audit log. |
 | `003` | `analytics_schema` | `api/src/migrations/003_analytics_schema.ts` | Inbound webhook event storage and analytics metrics. |
 | `004` | `integrity_audit_log` | `api/src/migrations/004_integrity_audit_log.ts` | Hash-chained audit log entries and published checkpoints. |
+| `005` | `query_optimization_indexes` | `api/src/migrations/005_query_optimization_indexes.ts` | Composite and covering indexes for transaction, webhook and audit queries. |
+| `006` | `provider_orders` | `api/src/migrations/006_provider_orders.ts` | Provider order tracking. |
+| `007` | `audit_log_event_types` | `api/src/migrations/007_audit_log_event_types.ts` | Widens the audit log event-type check. |
+| `008` | `drop_redundant_indexes` | `api/src/migrations/008_drop_redundant_indexes.ts` | Drops indexes made redundant by 005. |
+| `009` | `transactions_api_key_id` | `api/src/migrations/009_transactions_api_key_id.ts` | Owning API key on transactions (`legacy` for older rows). |
+| `010` | `tenant_rls` | `api/src/migrations/010_tenant_rls.ts` | Row-level security policies for tenant isolation (see below). |
+| `011` | `monthly_partitions` | `api/src/migrations/011_monthly_partitions.ts` | Partitioned copies of `transactions` and `audit_log_entries`, kept in sync by triggers (see below). |
+
+`api/src/migrations/registry.ts` is the list `npm run migrate` applies. Add new
+migrations there. `005_audit_event_types.ts` and `007_webhook_persistence.ts`
+share a prefix with registered files and are not in the list; #1194 tracks that.
 
 ## Migration Management
 
@@ -352,6 +363,126 @@ Migration rules:
 - Create indexes concurrently for large production tables when using PostgreSQL directly.
 - Keep `down()` operations for development rollback, but treat production rollback as forward-fix unless data loss risk is fully understood.
 - Run `migrate:status` before deploy and after deploy.
+
+### Upgrade test
+
+Migrations are also tested as an upgrade of a populated database
+(`api/src/migrations/__tests__/upgrade.db.test.ts`, #1200). The test creates a
+database at migration 001, loads `__tests__/fixtures/schema-001-seed.sql`, runs
+every registered migration through the real runner, and compares every seeded
+value before and after. It also checks the queries the app depends on, and
+that a deliberately lossy migration is caught. When a migration changes the
+shape of seeded data on purpose, update the fixture or the comparison in the
+same pull request.
+
+It runs in CI in the *Database integration (Postgres)* job. To run it locally
+against any Postgres where you can create databases and roles:
+
+```bash
+cd api
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres \
+  npx vitest run src/migrations/__tests__/upgrade.db.test.ts src/__tests__/db
+```
+
+Without `TEST_DATABASE_URL` these tests are skipped.
+
+## Tenant Isolation (Row-Level Security)
+
+Tenant leaks kept coming back as application bugs (#863, #1023, #1032), so
+since migration 010 Postgres enforces isolation itself on `transactions`,
+`webhook_registrations` and `transactions_partitioned` (#1198). Each table has
+one policy, `tenant_isolation`, that compares `api_key_id` with settings the
+connection layer sets per transaction:
+
+| Setting | Set by | Effect |
+| --- | --- | --- |
+| `app.tenant_id` | `withTenant(pool, apiKeyId, fn)` | Only that tenant's rows are visible or writable. |
+| `app.rls_bypass` | `withSystemAccess(pool, fn)`, the migration runner | Every tenant's rows (dispatch, retries, stats, admin, migrations). |
+| `app.rls_enforce` | the operator, per role or database | Turns the policies on. |
+
+Both helpers live in `api/src/services/tenantDb.ts`. They set the values with
+`set_config(…, true)`, which lasts only for that transaction, so a pooled
+connection never carries one tenant's setting into the next request. A
+`withSystemAccess` call is an explicit, greppable opt-out. With enforcement on,
+**a query that sets no tenant sees zero rows and cannot write.**
+
+Rollout. Turning the policies on in the same deploy that ships the code would
+break the old blue/green color, which sets no tenant. So enforcement is a
+switch:
+
+1. Deploy (migration 010 runs; enforcement is off; behaviour is unchanged).
+2. When no instance older than this release is serving, turn it on for the role the API connects as. It applies to new connections:
+
+   ```sql
+   ALTER ROLE app SET app.rls_enforce = 'on';   -- or ALTER DATABASE … SET
+   ```
+
+3. To back out instantly: `ALTER ROLE app RESET app.rls_enforce;`
+
+Requirements and limits:
+
+- The API's role must not be a superuser or have `BYPASSRLS`; Postgres skips RLS for those. The policies use `FORCE`, so they also apply to the table owner.
+- These policies catch forgotten `WHERE api_key_id = …` filters in application code. They do not stop someone who can already run arbitrary SQL: such a session can set the variables itself.
+- Webhook registrations created before `api_key_id` existed have it `NULL`. They stay visible to system access only.
+- Monthly partitions of `transactions_partitioned` deny direct access; read through the parent.
+
+Policy tests: `api/src/__tests__/db/tenantRls.db.test.ts`, which connects as an ordinary role.
+
+## Monthly Partitioning
+
+`transactions` and `audit_log_entries` grow without bound, and retention
+`DELETE`s and range scans on them get slower with volume. They are moving to
+monthly range partitions on `created_at` (epoch ms, UTC months) (#1196). Old
+data can then be dropped a month at a time, which is instant and leaves no
+bloat, and time-range queries only read the months they need.
+
+### Zero-downtime plan
+
+An existing table cannot be partitioned in place, and swapping it in one
+release breaks the color still serving traffic. So it is done in expand and
+contract steps:
+
+| Step | Release | What happens | Old code affected? |
+| --- | --- | --- | --- |
+| 1. Expand | this one (migration 011) | Create `transactions_partitioned` and `audit_log_entries_partitioned` with a DEFAULT partition each. Triggers mirror every insert, update and delete from the live tables into them, in the same transaction. | No: it only adds tables and triggers. |
+| 2. Partitions | ongoing | The `partition-maintenance` job (daily, 03:00 UTC) creates this month and `PARTITION_MONTHS_AHEAD` (default 3) more, and moves rows parked in DEFAULT into their own months. | No |
+| 3. Backfill | after deploy | `backfillBatch()` copies rows that predate the triggers in key order, in batches. It skips rows already mirrored and can be re-run. Run it until it reports `next: null`, then compare counts. | No |
+| 4. Contract | a later release | One migration in a transaction renames `transactions` to `transactions_unpartitioned` and `transactions_partitioned` to `transactions` (same for the audit log), then drops the triggers. Requirements: the backfill is done and counts match; global `tx_hash` uniqueness is kept by a `transaction_hashes (tx_hash PRIMARY KEY)` table or a check in the write path (a partitioned table's unique keys must include `created_at`); `audit_log_checkpoints`' foreign key is pointed at `(sequence, created_at)`. | It is a `rename`, so it needs `// migration-phase: contract` and ships only once no older color is running. |
+| 5. Clean up | the release after | Drop `*_unpartitioned`. | |
+
+Primary keys on the partitioned tables are `(id, created_at)` and
+`(sequence, created_at)`, because Postgres requires the partition key in every
+unique constraint.
+
+The triggers and the backfill map columns **by name**. A column added to a
+live table before the swap is not copied until it is also added to its
+partitioned table: add it to both in the same migration.
+
+### Partition creation job
+
+`api/src/jobs/processors/partitionMaintenance.ts` (logic in
+`api/src/services/partitions.ts`) is idempotent and runs as a repeatable
+BullMQ job when jobs are enabled. Partitions are named `<parent>_yYYYYmMM`.
+Rows outside every partition land in DEFAULT, so no insert ever fails for want
+of a month.
+
+### Retention
+
+Retention is off unless configured, and works by dropping whole months:
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `PARTITION_MONTHS_AHEAD` | 3 | Months created ahead of the clock. |
+| `PARTITION_RETENTION_MONTHS_TRANSACTIONS` | unset (keep all) | Drop `transactions_partitioned` months that ended more than N months ago. |
+| `PARTITION_RETENTION_MONTHS_AUDIT` | unset (keep all) | Same for the audit log, but a month is only dropped once its last `sequence` is covered by a published `audit_log_checkpoints` row. The hash chain can then still be verified from that checkpoint. Months held back are logged. |
+
+Set these to match the retention table below (for example 84 months for
+transactions' 7 years). Until the swap (step 4), retention only trims the
+partitioned copy.
+
+Tests: `api/src/__tests__/partitions.test.ts` (month arithmetic) and
+`api/src/__tests__/db/partitions.db.test.ts` (triggers, creation, carving rows
+out of DEFAULT, backfill, retention, the job).
 
 ## Development Seeding Strategy
 
@@ -442,8 +573,8 @@ Read replicas:
 
 Partitioning/sharding:
 
-- Prefer PostgreSQL partitioning before application-level sharding.
-- Candidate partition keys: time-based partitions for `api_key_audit_log`, `webhook_delivery_log`, `webhook_events`, and possibly `transactions`.
+- Prefer PostgreSQL partitioning before application-level sharding. `transactions` and `audit_log_entries` are being partitioned by month; see Monthly Partitioning.
+- Other candidates: time-based partitions for `api_key_audit_log`, `webhook_delivery_log`, `webhook_events`, and possibly `transactions`.
 - Hash sharding by tenant/API key only if traffic becomes tenant-isolated and single-table partitioning is insufficient.
 - Keep transaction hash globally unique regardless of partitioning strategy.
 

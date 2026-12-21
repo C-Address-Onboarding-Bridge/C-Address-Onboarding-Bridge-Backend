@@ -1,5 +1,6 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import crypto from 'crypto';
+import { withSystemAccess, withTenant } from './tenantDb';
 import type { DLQEntry, DeliveryAttempt, WebhookRegistration, WebhookStore } from './webhookDelivery';
 
 interface RegistrationRow {
@@ -36,17 +37,14 @@ interface DLQRow {
   registration_created_at: number | string;
 }
 
-/**
- * Postgres-backed persistence for webhook registrations, DLQ entries and the
- * delivery log. Replaces the previous in-memory maps/arrays so state survives
- * restarts and is shared across API instances.
- */
-export class WebhookDeliveryRepository {
-  constructor(private readonly pool: Pool) {}
-
-  async init(): Promise<void> {
-    // Schema is created by the migration runner (migration 001).
-    // This stub is kept so callers do not need to change.
+function parseEvents(events: RegistrationRow['events']): string[] {
+  if (Array.isArray(events)) return events;
+  if (!events) return [];
+  try {
+    const parsed: unknown = JSON.parse(events);
+    if (Array.isArray(parsed) && parsed.every((event) => typeof event === 'string')) return parsed;
+  } catch {
+    return events.split(',').filter(Boolean);
   }
   return [];
 }
@@ -60,6 +58,14 @@ function parseJson(value: unknown): unknown {
   }
 }
 
+/**
+ * Postgres-backed persistence for webhook registrations, DLQ entries and the
+ * delivery log, shared across API instances.
+ *
+ * Row-level security (#1198): `webhook_registrations` is tenant-isolated.
+ * Writes and per-tenant reads run as the owning API key; dispatch, retries
+ * and the DLQ span tenants and use `withSystemAccess`.
+ */
 export class WebhookDeliveryRepository implements WebhookStore {
   private readonly pool: Pool;
 
@@ -69,7 +75,9 @@ export class WebhookDeliveryRepository implements WebhookStore {
 
   async saveRegistration(registration: WebhookRegistration): Promise<void> {
     const secretHash = crypto.createHash('sha256').update(registration.secret).digest('hex');
-    await this.pool.query(
+    // Written as its owner, so RLS's WITH CHECK rejects a registration filed
+    // under another tenant (#1198). One with no owner is system data.
+    const write = (client: PoolClient) => client.query(
       `INSERT INTO webhook_registrations
          (id, api_key, secret_hash, api_key_id, url, secret, events, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -91,47 +99,50 @@ export class WebhookDeliveryRepository implements WebhookStore {
         registration.createdAt,
       ],
     );
+    if (registration.apiKeyId) await withTenant(this.pool, registration.apiKeyId, write);
+    else await withSystemAccess(this.pool, write);
   }
 
   async deleteRegistration(id: string): Promise<boolean> {
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    // By id: callers check ownership first. One transaction for all three tables.
+    return withSystemAccess(this.pool, async (client) => {
       await client.query('DELETE FROM webhook_delivery_log WHERE registration_id = $1', [id]);
       await client.query('DELETE FROM webhook_dlq WHERE registration_id = $1', [id]);
       const result = await client.query('DELETE FROM webhook_registrations WHERE id = $1 RETURNING id', [id]);
-      await client.query('COMMIT');
       return (result.rowCount ?? 0) > 0;
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async getRegistration(id: string): Promise<WebhookRegistration | undefined> {
-    const { rows } = await this.pool.query<RegistrationRow>(
-      `SELECT id, api_key_id, url, secret, events, created_at
-       FROM webhook_registrations WHERE id = $1`,
-      [id],
+    // Looked up by id for delivery and retries, across tenants.
+    const { rows } = await withSystemAccess(this.pool, (client) =>
+      client.query<RegistrationRow>(
+        `SELECT id, api_key_id, url, secret, events, created_at
+         FROM webhook_registrations WHERE id = $1`,
+        [id],
+      ),
     );
     return rows[0] ? this.mapRegistration(rows[0]) : undefined;
   }
 
   async listRegistrations(): Promise<WebhookRegistration[]> {
-    const { rows } = await this.pool.query<RegistrationRow>(
-      `SELECT id, api_key_id, url, secret, events, created_at
-       FROM webhook_registrations ORDER BY created_at ASC`,
+    // Event dispatch fans out to every tenant's registrations.
+    const { rows } = await withSystemAccess(this.pool, (client) =>
+      client.query<RegistrationRow>(
+        `SELECT id, api_key_id, url, secret, events, created_at
+         FROM webhook_registrations ORDER BY created_at ASC`,
+      ),
     );
     return rows.map((row) => this.mapRegistration(row));
   }
 
   async getRegistrationsByApiKeyId(apiKeyId: string): Promise<WebhookRegistration[]> {
-    const { rows } = await this.pool.query<RegistrationRow>(
-      `SELECT id, api_key_id, url, secret, events, created_at
-       FROM webhook_registrations WHERE api_key_id = $1 ORDER BY created_at ASC`,
-      [apiKeyId],
+    const { rows } = await withTenant(this.pool, apiKeyId, (client) =>
+      client.query<RegistrationRow>(
+        `SELECT id, api_key_id, url, secret, events, created_at
+         FROM webhook_registrations WHERE api_key_id = $1 ORDER BY created_at ASC`,
+        [apiKeyId],
+      ),
     );
     return rows.map((row) => this.mapRegistration(row));
   }
@@ -194,7 +205,8 @@ export class WebhookDeliveryRepository implements WebhookStore {
   }
 
   async listDLQEntries(): Promise<DLQEntry[]> {
-    const { rows } = await this.pool.query<DLQRow>(
+    // The DLQ joins registrations of every tenant (operator view).
+    const { rows } = await withSystemAccess(this.pool, (client) => client.query<DLQRow>(
       `SELECT d.id, d.registration_id, d.event, d.payload, d.attempts, d.failed_at,
               r.url AS registration_url, r.secret AS registration_secret,
               r.api_key_id AS registration_api_key_id, r.events AS registration_events,
@@ -202,12 +214,12 @@ export class WebhookDeliveryRepository implements WebhookStore {
        FROM webhook_dlq d
        JOIN webhook_registrations r ON r.id = d.registration_id
        ORDER BY d.failed_at ASC`,
-    );
+    ));
     return rows.map((row) => this.mapDLQEntry(row));
   }
 
   async getDLQEntry(id: string): Promise<DLQEntry | undefined> {
-    const { rows } = await this.pool.query<DLQRow>(
+    const { rows } = await withSystemAccess(this.pool, (client) => client.query<DLQRow>(
       `SELECT d.id, d.registration_id, d.event, d.payload, d.attempts, d.failed_at,
               r.url AS registration_url, r.secret AS registration_secret,
               r.api_key_id AS registration_api_key_id, r.events AS registration_events,
@@ -216,7 +228,7 @@ export class WebhookDeliveryRepository implements WebhookStore {
        JOIN webhook_registrations r ON r.id = d.registration_id
        WHERE d.id = $1`,
       [id],
-    );
+    ));
     return rows[0] ? this.mapDLQEntry(rows[0]) : undefined;
   }
 
