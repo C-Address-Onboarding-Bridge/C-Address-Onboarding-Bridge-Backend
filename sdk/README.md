@@ -354,3 +354,12 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 | `fixtures.tokenMetadata(overrides?)` | `TokenMetadata` |
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
+
+
+## React Native (#1209)
+
+The SDK bundles without Node built-ins (enforced by `sdk/react-native-check.mjs`).
+Required polyfills: `crypto.getRandomValues`, `URL`, `TextEncoder` and
+`AbortController` (all available via `react-native-get-random-values` and
+modern Hermes). A minimal client-construction snippet is tested in
+`sdk/tests/react-native.example.test.ts`.

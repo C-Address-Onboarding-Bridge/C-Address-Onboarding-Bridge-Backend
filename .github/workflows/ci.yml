@@ -289,3 +289,13 @@ jobs:
           name: deployment-testnet
           path: deployments/deployment-testnet.json
           retention-days: 90
+
+sdk-react-native:
+    name: React Native compatibility check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: node sdk/react-native-check.mjs
+      - run: npm ci && npm --prefix sdk test -- --run tests/react-native.example.test.ts
