@@ -14,6 +14,7 @@ This directory captures the key architectural decisions for the C-Address Onboar
 - [ADR-008: Event-driven architecture for status updates](adr-008-event-driven-architecture-for-status-updates.md)
 - [ADR-009: Security architecture — defense-in-depth](adr-009-security-architecture.md)
 - [ADR-010: Transition to persistent PostgreSQL database](adr-010-transition-to-persistent-postgres-database.md)
+- [ADR-011: OAuth2 client credentials alongside API keys](adr-011-oauth2-client-credentials.md)
 
 ## ADR Template
 

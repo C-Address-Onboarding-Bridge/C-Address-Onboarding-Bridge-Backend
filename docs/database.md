@@ -331,6 +331,9 @@ Avoid adding indexes for every filter in isolation. Each write to `transactions`
 | `002` | `api_keys_schema` | `api/src/migrations/002_api_keys_schema.ts` | API key metadata and API key audit log. |
 | `003` | `analytics_schema` | `api/src/migrations/003_analytics_schema.ts` | Inbound webhook event storage and analytics metrics. |
 | `004` | `integrity_audit_log` | `api/src/migrations/004_integrity_audit_log.ts` | Hash-chained audit log entries and published checkpoints. |
+| `017` | `address_deny_list` | `api/src/migrations/017_address_deny_list.ts` | Admin address deny list (#1182). |
+| `018` | `oauth_clients` | `api/src/migrations/018_oauth_clients.ts` | OAuth2 clients and hashed access tokens (#1183). |
+| `019` | `tenant_erasure_receipts` | `api/src/migrations/019_tenant_erasure_receipts.ts` | Offboarding erasure receipts (#1186); see [tenant-offboarding.md](tenant-offboarding.md). |
 
 ## Migration Management
 

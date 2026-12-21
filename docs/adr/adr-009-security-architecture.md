@@ -75,6 +75,8 @@ All Soroban RPC calls are wrapped in a circuit breaker. Open state prevents casc
 ### OAuth 2.0 / JWT
 Rejected for initial launch: requires an external authorization server, adds operational complexity, and is unnecessary for the machine-to-machine API key use case.
 
+> **Amended by [ADR-011](adr-011-oauth2-client-credentials.md):** the client-credentials grant is now supported alongside API keys, with the API as its own authorization server.
+
 ### Single API key (no RBAC)
 Rejected: a single compromised key would grant full access to all endpoints. Scoped keys limit blast radius.
 

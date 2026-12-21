@@ -30,7 +30,12 @@ import { metricsAuth, metricsRouter } from './routes/metrics';
 import { telemetryRouter } from './routes/telemetry';
 import { transactionsRouter } from './routes/transactions';
 import { adminRouter } from './routes/admin';
-import { rbacAuth, requireScopes, seedLegacyKeys, seedAdminKey } from './middleware/rbacAuth';
+import { requireScopes, seedLegacyKeys, seedAdminKey, revokeApiKey } from './middleware/rbacAuth';
+import { createAuthenticate, tenantKeyView } from './auth/authenticate';
+import { InMemoryOAuthStore, PostgresOAuthStore, createOAuthAdminRouter, createOAuthRouter } from './auth/oauth';
+import { createMtlsMiddleware, parseMtlsConfig } from './auth/mtls';
+import { InMemoryDenyListStore, PostgresDenyListStore, createDenyListAdminRouter, createDenyListGuard } from './security/denyList';
+import { createAdminTenantsRouter } from './routes/adminTenants';
 import { registerWebhookVerifier, moonpayVerifier, transakVerifier } from './middleware/webhookVerification';
 import { compressionMiddleware } from './middleware/compression';
 import { errorHandler } from './middleware/error';
@@ -63,6 +68,19 @@ registerWebhookVerifier('moonpay', moonpayVerifier, config.moonpay.secretKey);
 registerWebhookVerifier('transak', transakVerifier, config.transak.webhookSecret);
 
 const webhookPool = getPool();
+
+// Security audit sink for #1182/#1183/#1186: appended to the integrity audit
+// log as admin_operation (an existing event type), never with secrets.
+const securityAudit = (event: string, payload: Record<string, unknown>, actor: string): void => {
+  void Promise.resolve(integrityAuditLog.append('admin_operation', { event, ...payload }, actor)).catch((err: unknown) =>
+    logger.error({ event, err: err instanceof Error ? err.message : err }, 'security audit append failed'),
+  );
+};
+const denyListStore = webhookPool ? new PostgresDenyListStore(webhookPool) : new InMemoryDenyListStore();
+const denyListGuard = createDenyListGuard({ store: () => denyListStore, audit: securityAudit });
+const oauthStore = webhookPool ? new PostgresOAuthStore(webhookPool) : new InMemoryOAuthStore();
+const authenticate = createAuthenticate({ oauthStore: () => oauthStore });
+const mtlsConfig = parseMtlsConfig();
 if (webhookPool) {
   setWebhookDeliveryService(new WebhookDeliveryService(new WebhookDeliveryRepository(webhookPool)));
 }
@@ -192,9 +210,23 @@ app.use('/api', express.json({ limit: DEFAULT_JSON_LIMIT, verify: captureRawBody
 app.use('/api', suspiciousRateLimiting);
 app.use('/api', securityMiddleware);
 // Issue #673: Verify request signing headers
+// mTLS client-certificate identification (#1184). Off unless MTLS_ENABLED=true; it must run
+// before request signing and auth. The cert header is only trusted from MTLS_TRUSTED_PROXIES.
+app.use('/api', createMtlsMiddleware(mtlsConfig));
 app.use('/api', requestSigningMiddleware);
 // Issue #862: Enforce X-Origin-Verify header from CloudFront
 app.use('/api', originVerifyMiddleware);
+// OAuth2 client-credentials token endpoint (#1183). Mounted before contentTypeEnforcement
+// because RFC 6749 token requests are application/x-www-form-urlencoded.
+app.use(
+  '/api/v1/oauth',
+  createOAuthRouter({
+    store: () => oauthStore,
+    getKey: tenantKeyView,
+    audit: securityAudit,
+    ttlSeconds: Number(process.env.OAUTH_TOKEN_TTL_SECONDS) || 900,
+  }),
+);
 app.use('/api/v1', contentTypeEnforcement);
 
 // #660: Removed misleading deprecation endpoint — v1 and v2 are identical until one diverges
@@ -202,29 +234,48 @@ app.use('/api/v1', contentTypeEnforcement);
 // OpenAPI spec + Swagger UI interactive docs
 app.use('/api', docsRouter);
 
-// Tier rate limiting must run AFTER rbacAuth so req.apiKeyRecord is populated
+// Tier rate limiting must run AFTER authenticate (rbacAuth for API keys) so req.apiKeyRecord is populated
 // and resolveTier can honor the key's configured tier (e.g. 'high' = 500/window).
-app.use('/api/v1/quote', rbacAuth, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
+app.use('/api/v1/quote', authenticate, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
 app.use('/api/telemetry', telemetryRateLimit, telemetryRouter);
-app.use('/api/v2/quote', rbacAuth, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
-app.use('/api/v1/fund', rbacAuth, requireScopes('fund:write'), tierRateLimitMiddleware, fundingRouter);
-app.use('/api/v2/fund', rbacAuth, requireScopes('fund:write'), tierRateLimitMiddleware, fundingRouter);
-app.use('/api/v1/status', rbacAuth, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
-app.use('/api/v2/status', rbacAuth, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
-app.use('/api/v1/offramp', rbacAuth, requireScopes('offramp:write'), tierRateLimitMiddleware, offrampRouter);
-app.use('/api/v2/offramp', rbacAuth, requireScopes('offramp:write'), tierRateLimitMiddleware, offrampRouter);
-app.use('/api/v1/cex', rbacAuth, requireScopes('cex:read'), tierRateLimitMiddleware, cexRouter);
-app.use('/api/v2/cex', rbacAuth, requireScopes('cex:read'), tierRateLimitMiddleware, cexRouter);
-app.use('/api/v1/token', rbacAuth, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
-app.use('/api/v2/token', rbacAuth, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
-app.use('/api/v1/transactions', rbacAuth, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
-app.use('/api/v2/transactions', rbacAuth, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
-app.use('/api/v1/admin', rbacAuth, requireScopes('admin:write'), adminRouter);
-app.use('/api/v1/api-keys', rbacAuth, apiKeysRouter);
-app.use('/api/v1/webhooks', rbacAuth, webhookAdminRouter);
+app.use('/api/v2/quote', authenticate, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
+app.use('/api/v1/fund', authenticate, requireScopes('fund:write'), tierRateLimitMiddleware, denyListGuard, fundingRouter);
+app.use('/api/v2/fund', authenticate, requireScopes('fund:write'), tierRateLimitMiddleware, denyListGuard, fundingRouter);
+app.use('/api/v1/status', authenticate, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
+app.use('/api/v2/status', authenticate, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
+app.use('/api/v1/offramp', authenticate, requireScopes('offramp:write'), tierRateLimitMiddleware, offrampRouter);
+app.use('/api/v2/offramp', authenticate, requireScopes('offramp:write'), tierRateLimitMiddleware, offrampRouter);
+app.use('/api/v1/cex', authenticate, requireScopes('cex:read'), tierRateLimitMiddleware, denyListGuard, cexRouter);
+app.use('/api/v2/cex', authenticate, requireScopes('cex:read'), tierRateLimitMiddleware, denyListGuard, cexRouter);
+app.use('/api/v1/token', authenticate, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
+app.use('/api/v2/token', authenticate, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
+app.use('/api/v1/transactions', authenticate, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
+app.use('/api/v2/transactions', authenticate, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
+// Admin APIs from #1182, #1183, #1186. Mounted before /api/v1/admin, whose 'admin:write'
+// scope does not exist; these use 'admin:keys'.
+app.use('/api/v1/admin/deny-list', authenticate, requireScopes('admin:keys'), createDenyListAdminRouter({ store: () => denyListStore, audit: securityAudit }));
+app.use('/api/v1/admin/oauth/clients', authenticate, requireScopes('admin:keys'), createOAuthAdminRouter({ store: () => oauthStore, getKey: tenantKeyView, audit: securityAudit }));
+app.use(
+  '/api/v1/admin/tenants',
+  authenticate,
+  requireScopes('admin:keys'),
+  createAdminTenantsRouter({
+    pool: getPool,
+    audit: securityAudit,
+    revokeOutsideDb: async (keyId) => {
+      revokeApiKey(keyId);
+      await oauthStore.revokeTenant(keyId);
+    },
+    manualStepsFor: (keyId) =>
+      [...mtlsConfig.bindings].filter(([, k]) => k === keyId).map(([fp]) => `Remove MTLS_CERT_BINDINGS entry ${fp} (bound to this key) and redeploy.`),
+  }),
+);
+app.use('/api/v1/admin', authenticate, requireScopes('admin:write'), adminRouter);
+app.use('/api/v1/api-keys', authenticate, apiKeysRouter);
+app.use('/api/v1/webhooks', authenticate, webhookAdminRouter);
 app.use('/api/webhook/moonpay', moonpayWebhookRouter);
 app.use('/api/webhook/transak', transakWebhookRouter);
-app.use('/api/cache-metrics', rbacAuth, requireScopes('metrics:read'), cacheMetricsRouter);
+app.use('/api/cache-metrics', authenticate, requireScopes('metrics:read'), cacheMetricsRouter);
 
 // Prometheus metrics — internal only, protected by RBAC
 app.use('/metrics', metricsAuth, metricsRouter);
