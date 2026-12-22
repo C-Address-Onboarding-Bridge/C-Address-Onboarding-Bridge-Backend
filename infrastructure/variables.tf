@@ -138,3 +138,56 @@ variable "alb_log_retention_days" {
   default     = 90
 }
 
+# ─── Autoscaling (#1243) ─────────────────────────────────────────────────────
+
+variable "api_service_name" {
+  description = "ECS service name of the API; empty disables API autoscaling"
+  type        = string
+  default     = ""
+}
+
+variable "worker_service_name" {
+  description = "ECS service name of the job worker; empty disables worker autoscaling"
+  type        = string
+  default     = ""
+}
+
+variable "api_capacity" {
+  description = "API task count limits per environment (\"default\" applies to unlisted environments)"
+  type        = map(object({ min = number, max = number }))
+  default = {
+    default    = { min = 1, max = 2 }
+    dev        = { min = 1, max = 2 }
+    staging    = { min = 1, max = 4 }
+    production = { min = 2, max = 10 }
+  }
+}
+
+variable "worker_capacity" {
+  description = "Worker task count limits per environment (\"default\" applies to unlisted environments)"
+  type        = map(object({ min = number, max = number }))
+  default = {
+    default    = { min = 1, max = 2 }
+    dev        = { min = 1, max = 1 }
+    staging    = { min = 1, max = 3 }
+    production = { min = 1, max = 6 }
+  }
+}
+
+variable "api_cpu_target" {
+  description = "Target average CPU % for the API service"
+  type        = number
+  default     = 60
+}
+
+variable "api_requests_per_target" {
+  description = "Target ALB requests per API task per minute"
+  type        = number
+  default     = 1000
+}
+
+variable "worker_cpu_target" {
+  description = "Target average CPU % for the worker service"
+  type        = number
+  default     = 70
+}
