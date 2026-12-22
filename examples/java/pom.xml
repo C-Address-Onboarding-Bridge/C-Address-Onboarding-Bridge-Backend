@@ -7,12 +7,19 @@
   <artifactId>c-address-bridge-example</artifactId>
   <version>0.1.0</version>
   <properties>
-    <maven.compiler.release>17</maven.compiler.release>
+    <!-- Matches sdk/java, which the example now consumes as a Maven artifact. -->
+    <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <jackson.version>2.17.2</jackson.version>
     <junit.version>5.10.3</junit.version>
   </properties>
   <dependencies>
+    <!-- Extracted client library (#1220); installed into the local repository by CI before this example builds. -->
+    <dependency>
+      <groupId>com.caddressbridge</groupId>
+      <artifactId>c-address-bridge-sdk</artifactId>
+      <version>0.1.0</version>
+    </dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
@@ -50,4 +57,6 @@
       </plugin>
     </plugins>
   </build>
+
+  <!-- Client tests live with the SDK artifact in sdk/java (#1220). -->
 </project>

@@ -68,6 +68,7 @@ Options:
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | `boolean` | `true` | Set to `false` to suppress fetching |
+| `suspense` | `boolean` | `false` | Throw the in-flight promise (suspending the component) and throw errors so they reach error boundaries |
 
 ## `useTransactionStatus`
 
@@ -103,6 +104,7 @@ Options:
 |---|---|---|---|
 | `enabled` | `boolean` | `true` | Set to `false` to suppress fetching |
 | `pollIntervalMs` | `number` | — | When set, polls at this interval until a terminal status is reached |
+| `suspense` | `boolean` | `false` | Throw the in-flight promise (suspending the component) and throw errors so they reach error boundaries |
 
 ## `useTransactions`
 
@@ -256,6 +258,92 @@ Options:
 |---|---|---|---|
 | `enabled` | `boolean` | `true` | Set to `false` to suppress polling |
 | `pollIntervalMs` | `number` | `30000` | Polling interval; doubled after each failure, capped at 60 s |
+
+## Suspense support
+
+`useQuote` and `useTransactionStatus` accept an opt-in `suspense` option (#1223). When it is `true`:
+
+- the hook throws the in-flight request promise while the first fetch is pending, so the component suspends and the nearest `<Suspense>` boundary shows its fallback;
+- a failed request is thrown instead of returned in `error`, so it reaches the nearest error boundary.
+
+The option defaults to `false`, so the documented `data` / `error` / `loading` contract and every existing consumer are unchanged.
+
+```tsx
+import { Suspense } from 'react';
+import { useQuote } from '@c-address-bridge/react-hooks';
+
+function Quote() {
+  // Suspense mode: no loading branch needed, errors go to the error boundary.
+  const { data } = useQuote(config, params, { suspense: true });
+  return <p>Fee: {data?.estimatedFee} stroops</p>;
+}
+
+<Suspense fallback={<p>Loading quote…</p>}>
+  <Quote />
+</Suspense>;
+```
+
+Tests live in [`src/tests/useSuspense.test.tsx`](src/tests/useSuspense.test.tsx) and run under React's test renderer, which is also how the SSR tests render.
+
+## TanStack Query adapter
+
+Apps that already use [TanStack Query](https://tanstack.com/query) can reuse its cache instead of duplicating one (#1226). The adapter is a separate subpath, `@c-address-bridge/react-hooks/query`, and `@tanstack/react-query` is an **optional peer dependency**: installing the hooks package without it works exactly as before, and only importing the subpath pulls the adapter in.
+
+```tsx
+import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import {
+  quoteQueryOptions,
+  transactionStatusQueryOptions,
+  flattenTransactionPages,
+} from '@c-address-bridge/react-hooks/query';
+
+const config = { baseUrl: 'https://api.bridge.example.com', apiKey: 'my-key' };
+const params = { sourceAsset: 'XLM', amount: '10000000', targetAddress: 'C...' };
+
+function Quote() {
+  // Same data as useQuote(), but served from the app's QueryClient cache.
+  const { data } = useQuery(quoteQueryOptions(config, params));
+  return <p>Fee: {data?.estimatedFee} stroops</p>;
+}
+
+function History() {
+  const { data, fetchNextPage } = useInfiniteQuery(
+    transactionsInfiniteQueryOptions(config, { status: 'pending' }, { pageSize: 50 }),
+  );
+  const transactions = flattenTransactionPages(data);
+  return <ul>{transactions.map((tx) => <li key={tx.id}>{tx.hash}</li>)}</ul>;
+}
+```
+
+Available option builders, each mirroring a hook from this package:
+
+| Builder | Mirrors | Notes |
+|---|---|---|
+| `quoteQueryOptions(config, params, opts)` | `useQuote` | `enabled: false` without params or when disabled |
+| `transactionStatusQueryOptions(config, txHash, opts)` | `useTransactionStatus` | `pollIntervalMs` maps to `refetchInterval`, stopping at `success` / `failed` / `expired` |
+| `bridgeHealthQueryOptions(config, opts)` | `useBridgeHealth` | Polls `GET /health` at `pollIntervalMs` (default 30 s) |
+| `transactionsInfiniteQueryOptions(config, filters, opts)` | `useTransactions` | Cursor pagination via `getNextPageParam`; flatten pages with `flattenTransactionPages` |
+
+### Cache keys
+
+Every key the adapter produces is derived from `bridgeQueryKeys` and namespaced under the shared root `['c-address-bridge']`, so invalidation is predictable:
+
+| Query | Cache key shape | Invalidates |
+|---|---|---|
+| Quote | `['c-address-bridge', 'quote', <JSON params>, <JSON config>]` | One quote |
+| Transaction status | `['c-address-bridge', 'transaction-status', <txHash>, <JSON config>]` | One transaction's status |
+| Transactions list | `['c-address-bridge', 'transactions', <JSON filters>, <pageSize>, <JSON config>]` | One filtered list |
+| Bridge health | `['c-address-bridge', 'health', <JSON config>]` | The health banner |
+
+Because the JSON-serialized config is part of every key, two different API endpoints or keys never share cached entries, and `queryClient.invalidateQueries({ queryKey: bridgeQueryKeys.all })` drops the whole namespace. Invalidation helpers for partial keys: `bridgeQueryKeys.quotes()`, `bridgeQueryKeys.transactionStatuses()`, `bridgeQueryKeys.transactions()`.
+
+The adapter's cache-key and option-object contract is pinned by [`src/tests/queryAdapter.test.ts`](src/tests/queryAdapter.test.ts).
+
+## Server-side rendering with Next.js
+
+The package is SSR-safe for the Next.js App Router: no module touches `window` or `document` at import time, hooks render hydration-safe initial state (`data: undefined`, `loading: false`) on the server, and polling only starts in the browser. The pinned test is [`src/tests/ssr.test.tsx`](src/tests/ssr.test.tsx), which runs in a `node` Vitest environment with all browser globals absent.
+
+See the short guide: [Server-side rendering with the Next.js App Router](../docs/hooks-ssr-nextjs.md).
 
 ## Dual ESM/CJS builds
 

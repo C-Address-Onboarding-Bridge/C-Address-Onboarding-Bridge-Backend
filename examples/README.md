@@ -37,13 +37,15 @@ The Python and Rust clients are promoted to typed, testable packages rather than
 |----------|---------|----------------|-----------------|
 | Python | [`python/c_address_bridge/`](python/c_address_bridge/) — typed client with `py.typed` marker | `python -m unittest discover -s tests` + `mypy` (both run in CI) | `pip install -e .`, published to TestPyPI via [`.github/workflows/publish-python.yml`](../.github/workflows/publish-python.yml) |
 | Rust | [`rust/`](rust/) — the `c-address-bridge` crate | `cargo test` (quote/status wire types) + `cargo doc --no-deps`, both run in CI | `cargo build --example bridge` |
+| Java | [`sdk/java`](../sdk/java) — Maven artifact `com.caddressbridge:c-address-bridge-sdk` with signing helpers (`Signing`) and retry policies (`RetryPolicy`), extracted from this example (#1220) | `mvn -B test` in the dedicated [Java SDK workflow](../.github/workflows/java-sdk.yml), plus the example wire tests run in the `examples` workflow | `mvn -f sdk/java package` |
 
 The remaining clients are maintained examples:
 
 | Language | Client | Example program |
 |----------|--------|-----------------|
 | Go | [`go/caddressbridge/`](go/caddressbridge/) | [`go/main.go`](go/main.go) |
-| Java | [`java/src/main/java/com/caddressbridge/`](java/src/main/java/com/caddressbridge/) | `mvn -q exec:java` |
+
+The Java example now consumes the extracted SDK artifact instead of shipping its own client; its `pom.xml` depends on `com.caddressbridge:c-address-bridge-sdk`, and CI installs that artifact into the local Maven repository before building the example.
 
 The old single-file clients (`python/client.py`, `go/client.go`, `java/BridgeClient.java`) were removed. They sent `Authorization: Bearer`, used port 8080, and posted an `{address, amount, asset}` body, so the API rejected every request they made.
 
@@ -67,7 +69,10 @@ cd examples/rust && cargo run --example bridge
 # Go
 cd examples/go && go run .
 
-# Java
+# Java SDK (builds and tests on LTS Java 21)
+cd sdk/java && mvn install
+
+# Java example (needs the SDK artifact installed first)
 cd examples/java && mvn -q exec:java
 ```
 
@@ -91,7 +96,7 @@ This starts the mock server and runs each language example in sequence.
 | Python | `pip install -e .` (stdlib only at runtime); also on TestPyPI |
 | Rust | `cargo build --example bridge`; the crate itself is `c-address-bridge` |
 | Go | `go build .` |
-| Java | `mvn package` |
+| Java | consumes `com.caddressbridge:c-address-bridge-sdk` from [`sdk/java`](../sdk/java); build it first with `mvn -f sdk/java install` | `mvn package` |
 
 ---
 
@@ -115,7 +120,7 @@ The `examples` workflow in `.github/workflows/examples.yml` compiles and runs ev
 
 ## TypeScript SDK
 
-For JavaScript/TypeScript projects, use the official [`@c-address-bridge/sdk`](../sdk) package. These multi-language examples mirror its REST surface for wallets and dApps built in other ecosystems.
+For JavaScript/TypeScript projects, use the official [`@c-address-bridge/sdk`](../sdk) package, plus the [`@c-address-bridge/react-hooks`](../hooks) package with its optional TanStack Query adapter. These multi-language examples mirror its REST surface for wallets and dApps built in other ecosystems.
 
 ## Go module (#1217)
 
