@@ -355,6 +355,11 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
 
-## 12-factor configuration (#1215)
 
-`BridgeClient.fromEnv()` reads `BRIDGE_API_URL` and `BRIDGE_API_KEY` (plus optional `BRIDGE_TIMEOUT_MS`/`BRIDGE_MAX_RETRIES`). Missing required values throw a `ConfigurationError` naming only the variables — never their values.
+## Generated types (#1203)
+
+`sdk/src/generated/types.ts` is generated from
+`docs/api-reference/openapi.json` by `node sdk/scripts/generate-types.mjs`.
+Types for quote, status and fund operations replace the previous hand-written
+versions. CI regenerates the file and fails on any drift; run the generator and
+commit the result when the OpenAPI schema changes.

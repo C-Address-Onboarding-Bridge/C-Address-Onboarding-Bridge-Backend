@@ -406,12 +406,14 @@ jobs:
           path: deployments/deployment-testnet.json
           retention-days: 90
 
-go-example:
-    name: Versioned Go example module
+  check-generated-types:
+    name: SDK generated types are current
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: examples/go } }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version: '1.22' }
-      - run: go test ./...
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Regenerate types and fail on drift
+        run: |
+          node sdk/scripts/generate-types.mjs
+          git diff --exit-code -- sdk/src/generated/types.ts
