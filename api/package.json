@@ -21,7 +21,7 @@
     "api-reference:check": "vitest run src/__tests__/apiReference.test.ts"
   },
   "dependencies": {
-    "@asteasolutions/zod-to-openapi": "^7.3.4",
+    "@asteasolutions/zod-to-openapi": "^9.3.0",
     "@aws-sdk/client-s3": "^3.1194.0",
     "@bull-board/api": "^8.0.1",
     "@bull-board/express": "^8.0.1",
