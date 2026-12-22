@@ -6,6 +6,7 @@ import { setQueueStatsSource, type QueueStatsSample } from '../services/metrics'
 export type JobName =
   | 'cache-warmup'
   | 'metrics-compute'
+  | 'cex-reconcile'
   | 'async-audit-log'
   | 'async-analytics'
   | 'async-metrics'
@@ -82,9 +83,15 @@ export interface WebhookRetryData {
   attemptNumber: number;
 }
 
+export interface CexReconcileData {
+  /** Epoch ms of the scheduling tick; used for observability only. */
+  triggeredAt: number;
+}
+
 export type JobData =
   | CacheWarmupData
   | MetricsData
+  | CexReconcileData
   | AuditLogJobData
   | AnalyticsJobData
   | PipelineMetricsJobData
@@ -123,6 +130,7 @@ function makeCriticalOptions(): QueueOptions {
 let _queues: {
   cacheWarmup: Queue<CacheWarmupData>;
   metrics: Queue<MetricsData>;
+  cexReconcile: Queue<CexReconcileData>;
   asyncCritical: Queue<AuditLogJobData>;
   asyncPipeline: Queue<AnalyticsJobData | PipelineMetricsJobData>;
   webhookRetry: Queue<WebhookRetryData>;
@@ -136,6 +144,7 @@ function getQueues() {
     const criticalOpts = makeCriticalOptions();
     const cacheWarmup = new Queue<CacheWarmupData>('cache-warmup', opts);
     const metrics = new Queue<MetricsData>('metrics-compute', opts);
+    const cexReconcile = new Queue<CexReconcileData>('cex-reconcile', opts);
     const asyncCritical = new Queue<AuditLogJobData>('async-critical', criticalOpts);
     const asyncPipeline = new Queue<AnalyticsJobData | PipelineMetricsJobData>('async-pipeline', opts);
     const webhookRetry = new Queue<WebhookRetryData>('webhook-retry', {
@@ -152,10 +161,11 @@ function getQueues() {
       partitionMaintenance,
       cacheWarmup,
       metrics,
+      cexReconcile,
       asyncCritical,
       asyncPipeline,
       webhookRetry,
-      all: [cacheWarmup, metrics, asyncCritical, asyncPipeline, webhookRetry, partitionMaintenance],
+      all: [cacheWarmup, metrics, cexReconcile, asyncCritical, asyncPipeline, webhookRetry],
     };
   }
   return _queues;
@@ -200,9 +210,19 @@ export async function scheduleRecurringJobs(): Promise<void> {
     { repeat: { every: config.jobs.metricsIntervalMs } },
   );
 
-  // Monthly partitions (#1196): daily at 03:00 UTC, keeping partitions
-  // PARTITION_MONTHS_AHEAD months ahead of the clock.
-  await queues.partitionMaintenance.add('partition-maintenance', {}, { repeat: { pattern: '0 3 * * *', tz: 'UTC' } });
+  // #1234: reconcile ambiguous CEX withdrawals on a fixed cadence. BullMQ's
+  // stable repeat key makes this scheduling idempotent across restarts.
+  await queues.cexReconcile.add(
+    'cex-reconcile',
+    { triggeredAt: Date.now() },
+    { repeat: { every: config.jobs.cexReconciliationIntervalMs } },
+  );
+}
+
+/** Enqueues a single out-of-band reconciliation pass (#1234). */
+export async function enqueueCexReconciliation(): Promise<void> {
+  const queues = getQueues();
+  await queues.cexReconcile.add('cex-reconcile', { triggeredAt: Date.now() });
 }
 
 export async function enqueueAuditLog(data: AuditLogJobData): Promise<void> {

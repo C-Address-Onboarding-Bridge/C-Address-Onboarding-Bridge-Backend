@@ -3,7 +3,7 @@ import { logger } from '../logger';
 const ADMIN_ALERT_URL = process.env.ADMIN_ALERT_URL;
 
 export interface AbuseAlertPayload {
-  type: 'suspicious_activity' | 'ip_banned' | 'cost_limit_exceeded';
+  type: 'suspicious_activity' | 'ip_banned' | 'cost_limit_exceeded' | 'cex_withdrawal_unresolved';
   ip: string;
   apiKeyId?: string;
   pattern?: string;

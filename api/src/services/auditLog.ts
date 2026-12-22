@@ -5,6 +5,8 @@ import { logger } from '../logger';
 
 export type AuditEventType =
   | 'transaction_submission'
+  | 'cex_withdrawal_reconciled'
+  | 'cex_withdrawal_unresolved'
   | 'transaction_submission_result'
   | 'transaction_prepared'
   | 'batch_transaction_submission_result'

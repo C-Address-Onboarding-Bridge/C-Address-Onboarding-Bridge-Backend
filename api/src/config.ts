@@ -110,6 +110,17 @@ export const config = {
       apiKey: process.env.KRAKEN_API_KEY || '',
       apiSecret: process.env.KRAKEN_API_SECRET || '',
     },
+    okx: {
+      baseUrl: process.env.OKX_API_BASE_URL || 'https://www.okx.com',
+      apiKey: process.env.OKX_API_KEY || '',
+      apiSecret: process.env.OKX_API_SECRET || '',
+      passphrase: process.env.OKX_API_PASSPHRASE || '',
+    },
+    bybit: {
+      baseUrl: process.env.BYBIT_API_BASE_URL || 'https://api.bybit.com',
+      apiKey: process.env.BYBIT_API_KEY || '',
+      apiSecret: process.env.BYBIT_API_SECRET || '',
+    },
     generic: {
       baseUrl: process.env.GENERIC_CEX_BASE_URL || '',
       apiKey: process.env.GENERIC_CEX_API_KEY || '',
@@ -232,6 +243,10 @@ export const config = {
   jobs: {
     enabled: process.env.JOBS_ENABLED !== 'false' && (process.env.REDIS_URL !== undefined && process.env.REDIS_URL !== ''),
     txPollIntervalMs: parseInt(process.env.JOB_TX_POLL_INTERVAL_MS || '60000', 10),
+    // #1234: how often the ambiguous-withdrawal reconciliation job runs.
+    cexReconciliationIntervalMs: parseInt(process.env.JOB_CEX_RECONCILIATION_INTERVAL_MS || '60000', 10),
+    // #1234: inconclusive reconciliation passes before an alert is raised.
+    cexReconciliationAlertAttempts: parseInt(process.env.CEX_RECONCILIATION_ALERT_ATTEMPTS || '5', 10),
     metricsIntervalMs: parseInt(process.env.JOB_METRICS_INTERVAL_MS || '3600000', 10),
     cleanupIntervalMs: parseInt(process.env.JOB_CLEANUP_INTERVAL_MS || '86400000', 10),
     warmupAssets: (process.env.JOB_WARMUP_ASSETS || '').split(',').map(s => s.trim()).filter(Boolean),
@@ -244,6 +259,7 @@ export const config = {
       // no longer hard-codes 5 / 10.
       asyncCritical: parseInt(process.env.JOB_CONCURRENCY_ASYNC_CRITICAL || '5', 10),
       asyncPipeline: parseInt(process.env.JOB_CONCURRENCY_ASYNC_PIPELINE || '10', 10),
+      cexReconciliation: parseInt(process.env.JOB_CONCURRENCY_CEX_RECONCILIATION || '1', 10),
     },
   },
   // Monthly partitions (#1196): see docs/database.md. Retention is off unless set.

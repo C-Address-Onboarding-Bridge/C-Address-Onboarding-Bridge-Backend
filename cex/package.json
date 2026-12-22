@@ -4,11 +4,13 @@
   "private": true,
   "description": "CEX withdrawal routing reference implementations",
   "type": "module",
-  "main": "./src/withdrawal-router.ts",
+  "main": "./adapters.ts",
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint --ext .ts src/",
     "test": "vitest run"
   },
-  "devDependencies": {}
+  "devDependencies": {
+    "vitest": "^1.6.0"
+  }
 }

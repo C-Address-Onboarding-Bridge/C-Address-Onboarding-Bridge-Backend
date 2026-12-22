@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { C_ADDRESS_REGEX } from '../utils/constants';
 import { cexService, CexWithdrawalForbiddenError } from '../services/cex';
+import { cexWithdrawalReconciliation } from '../services/cexReconciliation';
 import { exchangeRoutingCount } from '../services/metrics';
 
 /** Express router for CEX withdrawal routing. Mounted at `/api/v1/cex`. */
@@ -78,7 +79,7 @@ export function requireCexWithdrawScope(req: Request, res: Response, next: NextF
 }
 
 const routeSchema = z.object({
-  exchange: z.enum(['binance', 'coinbase', 'kraken', 'generic']),
+  exchange: z.enum(['binance', 'coinbase', 'kraken', 'okx', 'bybit', 'generic']),
   sourceAsset: z.string().min(1),
   amount: z.string().regex(/^\d+$/, 'amount must be an integer string (stroops)'),
   targetCAddress: z.string().regex(C_ADDRESS_REGEX, 'invalid target C-address'),
@@ -180,6 +181,19 @@ cexRouter.post('/route', requireCexWithdrawScope, async (req: Request, res: Resp
     // ambiguous withdrawal as created. The body (including withdrawalId) is preserved so
     // callers can reconcile a partially-processed withdrawal instead of blindly retrying.
     if (result.status === 'failed' || result.status === 'unknown') {
+      // #1234: a timeout means the withdrawal may have been executed, so the
+      // outcome is tracked and resolved by the periodic reconciliation job
+      // instead of being retried blind.
+      if (result.status === 'unknown') {
+        cexWithdrawalReconciliation.record({
+          withdrawalId: result.withdrawalId,
+          exchange: body.exchange,
+          targetCAddress: body.targetCAddress,
+          sourceAsset: body.sourceAsset,
+          amount: body.amount,
+          targetNetwork: body.targetNetwork,
+        });
+      }
       exchangeRoutingCount.inc({ exchange: body.exchange, status: result.status });
       res.status(502).json(result);
       return;

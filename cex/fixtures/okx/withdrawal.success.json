@@ -1,0 +1,20 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/api/v5/asset/withdrawal"
+  },
+  "body": {
+    "code": "0",
+    "msg": "",
+    "data": [
+      {
+        "wdId": "1234567",
+        "clientId": "bridge-abc",
+        "ccy": "XLM",
+        "chain": "XLM-Stellar",
+        "amt": "1",
+        "state": "Pending withdrawal"
+      }
+    ]
+  }
+}

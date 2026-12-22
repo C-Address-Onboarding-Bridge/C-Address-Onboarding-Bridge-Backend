@@ -1,0 +1,13 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/v5/asset/withdraw/withdraw"
+  },
+  "body": {
+    "retCode": 0,
+    "retMsg": "success",
+    "result": {
+      "orderId": "8b8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f"
+    }
+  }
+}

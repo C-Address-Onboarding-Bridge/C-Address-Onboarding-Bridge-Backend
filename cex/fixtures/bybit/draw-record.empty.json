@@ -1,0 +1,13 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/v5/asset/draw-record/list"
+  },
+  "body": {
+    "retCode": 0,
+    "retMsg": "SUCCESS",
+    "result": {
+      "list": []
+    }
+  }
+}

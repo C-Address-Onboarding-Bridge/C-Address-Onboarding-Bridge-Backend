@@ -8,7 +8,7 @@ import { processMetrics } from './processors/metrics';
 import { processAuditLog } from './processors/asyncAuditLog';
 import { processAsyncPipeline } from './processors/asyncPipeline';
 import { processWebhookRetry } from './processors/webhookRetry';
-import { processPartitionMaintenance } from './processors/partitionMaintenance';
+import { processCexReconciliation } from './processors/cexReconciliation';
 
 const logger = pino({ level: config.logLevel });
 
@@ -31,6 +31,7 @@ export function startWorkers(): Worker[] {
   workers.push(
     new Worker('cache-warmup', processCacheWarmup, makeWorkerOptions(config.jobs.concurrency.cacheWarmup)),
     new Worker('metrics-compute', processMetrics, makeWorkerOptions(config.jobs.concurrency.metrics)),
+    new Worker('cex-reconcile', processCexReconciliation, makeWorkerOptions(config.jobs.concurrency.cexReconciliation)),
     new Worker('async-critical', processAuditLog, makeWorkerOptions(config.jobs.concurrency.asyncCritical)),
     new Worker('async-pipeline', processAsyncPipeline, makeWorkerOptions(config.jobs.concurrency.asyncPipeline)),
     new Worker('webhook-retry', processWebhookRetry, makeWorkerOptions(config.jobs.concurrency.webhookRetry)),
