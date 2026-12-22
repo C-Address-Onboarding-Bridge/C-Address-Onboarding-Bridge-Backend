@@ -3,7 +3,6 @@ global:
   evaluation_interval: 15s
 
 rule_files:
-  - /etc/prometheus/alerts.yml
   - /etc/prometheus/rules/*.yaml
 
 alerting:
