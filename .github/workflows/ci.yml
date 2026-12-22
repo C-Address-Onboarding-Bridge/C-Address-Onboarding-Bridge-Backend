@@ -243,6 +243,35 @@ jobs:
           terraform init -backend=false -input=false
           terraform validate
 
+      # tflint (#1245): provider-aware lint (invalid instance types, names
+      # AWS would reject, deprecated syntax). Errors fail; warnings are shown.
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.55.1
+
+      - name: tflint
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          for dir in infrastructure infrastructure/cdn; do
+            echo "::group::tflint $dir"
+            tflint --chdir="$dir" --config "$GITHUB_WORKSPACE/.tflint.hcl" --minimum-failure-severity=error
+            echo "::endgroup::"
+          done
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # Security scan (#1245): trivy (tfsec's successor) fails on any HIGH or
+      # CRITICAL misconfiguration not accepted in infrastructure/.trivyignore.
+      - name: Terraform security scan (trivy)
+        uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: config
+          scan-ref: infrastructure
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          trivyignores: infrastructure/.trivyignore
+          hide-progress: true
+
   deploy-testnet:
     name: Deploy to Testnet
     runs-on: ubuntu-latest
