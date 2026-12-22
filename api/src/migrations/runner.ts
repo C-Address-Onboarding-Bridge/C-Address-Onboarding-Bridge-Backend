@@ -44,7 +44,6 @@ export class MigrationRunner {
    * persisted in the `schema_migrations` Postgres table. The parameter is
    * kept for backward-compatibility only.
    */
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   constructor(_stateFile?: string) {
     // stateFile intentionally unused — state is stored in the database.
   }
@@ -128,7 +127,9 @@ export class MigrationRunner {
 
       // Acquire advisory lock — scoped to this transaction, released on COMMIT/ROLLBACK.
       const lockResult = await client.query<{ pg_try_advisory_xact_lock: boolean }>(
-        'SELECT pg_try_advisory_xact_lock($1)',
+        // Migrations see every tenant's rows: bypass row-level security (#1198)
+        // for this transaction only.
+        `SELECT pg_try_advisory_xact_lock($1), set_config('app.rls_bypass', 'on', true)`,
         [ADVISORY_LOCK_KEY],
       );
       const locked = lockResult.rows[0]?.pg_try_advisory_xact_lock;
@@ -200,6 +201,7 @@ export class MigrationRunner {
       const client = await this.getClient();
       try {
         await client.query('BEGIN');
+        await client.query(`SELECT set_config('app.rls_bypass', 'on', true)`);
 
         console.log(`[migration] rolling back ${migration.version}: ${migration.name}`);
 

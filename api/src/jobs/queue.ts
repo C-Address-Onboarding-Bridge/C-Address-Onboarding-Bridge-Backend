@@ -8,7 +8,8 @@ export type JobName =
   | 'async-audit-log'
   | 'async-analytics'
   | 'async-metrics'
-  | 'webhook-retry';
+  | 'webhook-retry'
+  | 'partition-maintenance';
 
 export interface CacheWarmupData {
   assets: string[];
@@ -124,6 +125,7 @@ let _queues: {
   asyncCritical: Queue<AuditLogJobData>;
   asyncPipeline: Queue<AnalyticsJobData | PipelineMetricsJobData>;
   webhookRetry: Queue<WebhookRetryData>;
+  partitionMaintenance: Queue<Record<string, never>>;
   all: Queue[];
 } | null = null;
 
@@ -144,13 +146,15 @@ function getQueues() {
         removeOnFail: { count: 200 },
       },
     });
+    const partitionMaintenance = new Queue<Record<string, never>>('partition-maintenance', opts);
     _queues = {
+      partitionMaintenance,
       cacheWarmup,
       metrics,
       asyncCritical,
       asyncPipeline,
       webhookRetry,
-      all: [cacheWarmup, metrics, asyncCritical, asyncPipeline, webhookRetry],
+      all: [cacheWarmup, metrics, asyncCritical, asyncPipeline, webhookRetry, partitionMaintenance],
     };
   }
   return _queues;
@@ -194,6 +198,10 @@ export async function scheduleRecurringJobs(): Promise<void> {
     { period: 'hourly' },
     { repeat: { every: config.jobs.metricsIntervalMs } },
   );
+
+  // Monthly partitions (#1196): daily at 03:00 UTC, keeping partitions
+  // PARTITION_MONTHS_AHEAD months ahead of the clock.
+  await queues.partitionMaintenance.add('partition-maintenance', {}, { repeat: { pattern: '0 3 * * *', tz: 'UTC' } });
 }
 
 export async function enqueueAuditLog(data: AuditLogJobData): Promise<void> {

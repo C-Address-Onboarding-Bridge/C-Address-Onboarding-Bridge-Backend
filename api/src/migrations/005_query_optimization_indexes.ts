@@ -1,3 +1,4 @@
+// migration-lint: allow-file index-not-concurrent: shipped before the linter (#1195); every deployed database already has these indexes, so CREATE INDEX IF NOT EXISTS is a no-op there.
 import type { PoolClient } from 'pg';
 import { Migration, runDDLOnClient } from './runner';
 

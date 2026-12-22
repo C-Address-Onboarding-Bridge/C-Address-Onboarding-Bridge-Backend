@@ -1,4 +1,5 @@
-import { Migration, runDDL } from './runner';
+import type { PoolClient } from 'pg';
+import { Migration, runDDLOnClient } from './runner';
 
 const EVENT_TYPES = [
   'transaction_submission',
@@ -18,7 +19,7 @@ export const migration005: Migration = {
   version: '005',
   name: 'audit_event_types',
 
-  async up() {
+  async up(client: PoolClient) {
     const list = EVENT_TYPES.map((t) => `'${t}'`).join(',\n          ');
     const schema = `
       ALTER TABLE audit_log_entries
@@ -30,10 +31,10 @@ export const migration005: Migration = {
           ${list}
         ));
     `;
-    await runDDL(schema);
+    await runDDLOnClient(schema, client);
   },
 
-  async down() {
+  async down(client: PoolClient) {
     // Restore the original 004 constraint set.
     const rollback = `
       ALTER TABLE audit_log_entries
@@ -49,6 +50,6 @@ export const migration005: Migration = {
           'webhook_delivery'
         ));
     `;
-    await runDDL(rollback);
+    await runDDLOnClient(rollback, client);
   },
 };

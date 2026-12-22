@@ -56,6 +56,9 @@ transactionsRouter.get('/', requireScopes('transactions:read'), async (req: Requ
     cursor,
     format,
     apiKeyId,
+    // Row-level security (#1198): wide-read callers run across tenants; everyone
+    // else runs as their own key, so a key with no id sees nothing.
+    allTenants: canReadAll,
   };
 
   // CSV responses are not cached (format-specific, likely one-off exports).
