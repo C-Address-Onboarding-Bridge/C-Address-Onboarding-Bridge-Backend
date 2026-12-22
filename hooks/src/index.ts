@@ -1,4 +1,9 @@
 export { useCAddressBridge } from './useCAddressBridge.js';
+export {
+  useBridgeHealth,
+  type UseBridgeHealthOptions,
+  type UseBridgeHealthResult,
+} from './useBridgeHealth.js';
 export { useQuote, type UseQuoteOptions, type UseQuoteResult } from './useQuote.js';
 export {
   useTransactionStatus,

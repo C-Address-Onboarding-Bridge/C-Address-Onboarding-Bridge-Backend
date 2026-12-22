@@ -15,6 +15,18 @@ Runnable integration examples for the C-Address Bridge API in **Python**, **Rust
 
 Examples run against a lightweight mock server by default — no live API or secrets required.
 
+### React (Vite) UI example
+
+A minimal React + Vite app that drives the published hooks (`useQuote`, `useFund`, `useBridgeHealth`) against the same mock server, importing the `sdk` and `react-hooks` workspaces from their TypeScript sources:
+
+```bash
+cd examples/react-vite
+npm install
+npm run dev   # starts the mock server and the Vite dev server together
+```
+
+CI lints and builds it via the `React (Vite) Example` job whenever `examples/`, `sdk/src/`, or `hooks/src/` changes. See [react-vite/README.md](react-vite/README.md).
+
 ### Client libraries
 
 Use these maintained clients. They are the only ones built and run by CI. Each sends the key as `X-API-Key`, and `/fund` takes `{ signedXdr }`:

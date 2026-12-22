@@ -339,6 +339,12 @@ export BRIDGE_BASE_URL=http://localhost:3099
 cd examples/python && python main.py     # or rust / go / java
 ```
 
+A runnable React UI for the TypeScript hooks — `useQuote`, `useFund`, and `useBridgeHealth` against the same mock server — lives in [`examples/react-vite`](examples/react-vite). It runs with a single command and is linted and built in CI:
+
+```bash
+cd examples/react-vite && npm install && npm run dev
+```
+
 See [examples/README.md](examples/README.md) and [video walkthroughs](docs/video-walkthroughs.md).
 
 ### Quick Start

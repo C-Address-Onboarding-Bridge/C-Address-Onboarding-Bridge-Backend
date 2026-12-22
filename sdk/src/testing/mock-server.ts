@@ -309,11 +309,18 @@ export class BridgeMockServer {
     }
 
     if (outcome.kind === 'timeout') {
-      return new Promise<Response>((_resolve, reject) => {
-        const abort = () => reject(new DOMException('The operation was aborted', 'AbortError'));
-        if (signal?.aborted) abort();
-        else signal?.addEventListener('abort', abort, { once: true });
-      });
+      const signal = init?.signal;
+      // Honour the SDK's abort signal so `.timeout()` exercises the real
+      // TimeoutError path instead of leaving a promise that never settles,
+      // which no test could await. Without a signal, hang forever as before.
+      if (signal) {
+        await new Promise<never>((_resolve, reject) => {
+          const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+          if (signal.aborted) abort();
+          else signal.addEventListener('abort', abort, { once: true });
+        });
+      }
+      return new Promise<Response>(() => { /* never resolves */ });
     }
 
     const { status, body: responseBody } = outcome;

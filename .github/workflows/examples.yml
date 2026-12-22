@@ -4,14 +4,42 @@ on:
   push:
     paths:
       - 'examples/**'
+      - 'hooks/src/**'
+      - 'sdk/src/**'
       - '.github/workflows/examples.yml'
   pull_request:
     paths:
       - 'examples/**'
+      - 'hooks/src/**'
+      - 'sdk/src/**'
       - '.github/workflows/examples.yml'
   workflow_dispatch:
 
 jobs:
+  react-vite-example:
+    name: React (Vite) Example
+    runs-on: ubuntu-latest
+    # The app aliases the sdk/ and hooks/ workspace sources, so it must be
+    # linted and built whenever either of them changes.
+    defaults:
+      run:
+        working-directory: examples/react-vite
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
   examples:
     name: Verify all language examples
     runs-on: ubuntu-latest

@@ -355,11 +355,21 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
 
+## Dual ESM and CJS builds
 
-## React Native (#1209)
+The SDK ships two builds from the same TypeScript sources:
 
-The SDK bundles without Node built-ins (enforced by `sdk/react-native-check.mjs`).
-Required polyfills: `crypto.getRandomValues`, `URL`, `TextEncoder` and
-`AbortController` (all available via `react-native-get-random-values` and
-modern Hermes). A minimal client-construction snippet is tested in
-`sdk/tests/react-native.example.test.ts`.
+| Condition | Entry | Format |
+|---|---|---|
+| `import` | `dist/esm/index.js` (with `dist/esm/package.json` marking `type: module`) | ESM |
+| `require` | `dist/index.js` | CommonJS |
+
+Every subpath in the `exports` map (`./core`, `./offline`, `./events`, `./telemetry`, `./pagination`, `./errors`, `./testing`) lists a `types` entry first and exists in both formats. Two checks guard this in CI:
+
+- `npm run build:strict-consumer` compiles a strict `strict: true` consumer against the emitted declarations.
+- `npm run check:exports` smoke-tests that both `require('@c-address-bridge/sdk')` and `import('@c-address-bridge/sdk')` — plus every subpath and its `.d.ts` files — resolve from the built output.
+
+```bash
+npm run build          # emits dist/ (CJS) and dist/esm/ (ESM)
+npm run check:exports  # imports the package both ways and verifies the types
+```

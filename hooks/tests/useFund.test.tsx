@@ -1,7 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useFund } from '../src';
-import { createMockServer, fixtures, MOCK_FUND_PARAMS } from '../../sdk/src/testing';
+import {
+  createMockServer,
+  fixtures,
+  MOCK_FUND_PARAMS,
+} from '@c-address-bridge/sdk/testing';
 
 const CONFIG = {
   baseUrl: 'http://localhost:3001',
@@ -23,6 +27,7 @@ describe('useFund', () => {
 
   afterEach(() => {
     server.uninstall();
+    vi.useRealTimers();
   });
 
   it('runs prepare → submit → status and follows the transaction to a terminal status', async () => {
@@ -81,6 +86,32 @@ describe('useFund', () => {
 
     expect(hook.current.idempotencyKey).toBeDefined();
     expect(hook.current.idempotencyKey).not.toBe(key);
+  });
+
+  it('reports timeout errors when the fund submission never responds', async () => {
+    vi.useFakeTimers();
+    server.onFund().timeout();
+
+    const { result: hook } = renderHook(() => useFund(CONFIG));
+
+    await act(async () => {
+      await hook.current.prepare(FUND_PARAMS);
+    });
+
+    let submitted: Promise<unknown> = Promise.resolve();
+    act(() => {
+      submitted = hook.current.submit('signed-xdr');
+    });
+
+    // Fund submissions get a doubled request timeout (60s) in the SDK.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_500);
+      await expect(submitted).rejects.toThrow();
+    });
+
+    expect(hook.current.step).toBe('error');
+    expect(hook.current.error).toBeInstanceOf(Error);
+    expect(hook.current.result).toBeUndefined();
   });
 
   it('exposes submission errors and reset() returns to idle', async () => {

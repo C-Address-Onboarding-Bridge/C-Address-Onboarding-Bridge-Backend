@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["vite/client", "node"],
+    "baseUrl": ".",
+    "paths": {
+      "@c-address-bridge/sdk/testing": ["../../sdk/src/testing/index.ts"],
+      "@c-address-bridge/sdk": ["../../sdk/src/index.ts"],
+      "@c-address-bridge/react-hooks": ["../../hooks/src/index.ts"]
+    }
+  },
+  "include": ["src", "vite.config.ts"]
+}

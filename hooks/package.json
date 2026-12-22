@@ -24,7 +24,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint --ext .ts,.tsx src/",
-    "check:exports": "npx --yes @arethetypeswrong/cli@0.18.5 --pack ."
+    "check:exports": "node scripts/smoke-exports.mjs && npx --yes @arethetypeswrong/cli@0.18.5 --pack ."
   },
   "peerDependencies": {
     "react": ">=18.0.0",
