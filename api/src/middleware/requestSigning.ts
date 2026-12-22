@@ -58,8 +58,7 @@ const MAX_CLOCK_SKEW_SECONDS = 300;
 const NONCE_CACHE_TTL = MAX_CLOCK_SKEW_SECONDS * 2;
 
 /** Paths that must never require request signing (provider webhooks, docs, telemetry). */
-// /api/v1/version is public and cacheable (#1190): clients ask it before they have credentials.
-const SIGNING_EXEMPT_PREFIXES = ['/api/webhook/', '/api/docs', '/api/openapi.json', '/api/telemetry', '/api/v1/version', '/api/v2/version'];
+const SIGNING_EXEMPT_PREFIXES = ['/api/webhook/', '/api/docs', '/api/openapi.json', '/api/telemetry', '/api/v1/oauth/'];
 
 function isSigningExempt(path: string): boolean {
   return SIGNING_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix));
@@ -80,6 +79,15 @@ export function requestSigningMiddleware(
   next: NextFunction
 ): void {
   if (isSigningExempt(req.originalUrl.split('?')[0] ?? req.path)) {
+    next();
+    return;
+  }
+
+  // Per-key HMAC signing needs the API key's signing secret. Requests that
+  // authenticate without an API key (OAuth bearer token #1183, or a client
+  // certificate verified by the trusted proxy #1184) have no such secret;
+  // their credential is the token or certificate, checked in authenticate().
+  if (!req.headers['x-api-key'] && (/^Bearer\s+/i.test(req.header('Authorization') ?? '') || req.mtlsTenantKeyId)) {
     next();
     return;
   }
