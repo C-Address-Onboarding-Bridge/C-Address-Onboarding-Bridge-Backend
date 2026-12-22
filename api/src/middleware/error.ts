@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { logger } from '../logger';
 import { CircuitOpenError } from '../circuit-breaker';
+import { getErrorReporter } from '../monitoring/errorReporter';
 
 /**
  * Application-level error with an explicit HTTP status code.
@@ -116,7 +117,18 @@ export function errorHandler(
   }
 
   logger.error({ err, message: 'Unexpected error' });
-  respond(500, {
+  // Only unexpected 5xx errors are aggregated (#1189); client errors and known
+  // failures above are not bugs. No-op unless ERROR_REPORTING_DSN is set.
+  getErrorReporter().captureException(err, {
+    tags: {
+      method: _req.method,
+      // The route pattern, not the URL: no ids, addresses or query strings.
+      route: `${_req.baseUrl ?? ''}${(_req.route as { path?: string } | undefined)?.path ?? ''}` || 'unmatched',
+      status: 500,
+    },
+    extra: { requestId: (_req as Request & { id?: string }).id },
+  });
+  res.status(500).json({
     error: 'internal_server_error',
   });
 }

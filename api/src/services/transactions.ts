@@ -1,7 +1,6 @@
 import { config } from '../config';
 import { logger } from '../logger';
-import { getPool } from './db';
-import { withSystemAccess, withTenant } from './tenantDb';
+import { getReadPool } from './db';
 
 /**
  * Maximum fee in basis points enforced by the Soroban bridge contract
@@ -97,11 +96,20 @@ function rowToRecord(row: Record<string, unknown>): TransactionRecord {
   };
 }
 
+/** ISO date or date-time -> epoch ms, the unit of transactions.created_at. */
+function toEpochMs(value: string): number {
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) throw new RangeError(`invalid date: ${value}`);
+  return ms;
+}
+
 const DEFAULT_TRANSACTIONS_LIMIT = 50;
 const MAX_TRANSACTIONS_LIMIT = 200;
 
 export async function listTransactions(params: TransactionQueryParams = {}): Promise<{ data: TransactionRecord[]; nextCursor: string | null; hasMore: boolean }> {
-  const pool = getPool();
+  // A read: served by the replica when it is caught up (#1197), and by the
+  // primary for a tenant that has just written.
+  const pool = getReadPool(params.apiKeyId)?.pool ?? null;
   if (!pool) {
     return { data: [], nextCursor: null, hasMore: false };
   }
@@ -127,13 +135,15 @@ export async function listTransactions(params: TransactionQueryParams = {}): Pro
     conditions.push(`status = $${idx++}`);
     values.push(params.status);
   }
+  // created_at is BIGINT epoch milliseconds (migration 001), so compare
+  // against epoch ms. Comparing it to an ISO string fails in Postgres.
   if (params.fromDate) {
     conditions.push(`created_at >= $${idx++}`);
-    values.push(params.fromDate);
+    values.push(toEpochMs(params.fromDate));
   }
   if (params.toDate) {
     conditions.push(`created_at <= $${idx++}`);
-    values.push(params.toDate);
+    values.push(toEpochMs(params.toDate));
   }
   // Amounts are stored as NUMERIC integers (stroops/base units); truncate to BigInt string
   if (params.minAmount !== undefined) {
@@ -152,8 +162,10 @@ export async function listTransactions(params: TransactionQueryParams = {}): Pro
   }
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-  const sql = `SELECT id, tx_hash, source_addr, target_addr, status, amount, fee, currency, api_key_id,
-                      created_at, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at_iso
+  // Only columns the migrations create (001, 009). The table has no fee or
+  // currency column; rowToRecord defaults them. (#1199 found this: the old
+  // query selected both and failed on any migrated database.)
+  const sql = `SELECT id, tx_hash, source_addr, target_addr, status, amount, api_key_id, created_at
                FROM transactions
                ${where}
                ORDER BY id ASC
@@ -202,7 +214,7 @@ export async function getTransactionStats(): Promise<{
   total: number;
   byStatus: Record<TransactionStatus, number>;
 }> {
-  const pool = getPool();
+  const pool = getReadPool()?.pool ?? null;
   if (!pool) {
     return { total: 0, byStatus: { pending: 0, success: 0, failed: 0 } };
   }

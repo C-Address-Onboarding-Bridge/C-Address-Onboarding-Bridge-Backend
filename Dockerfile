@@ -24,10 +24,12 @@ ENV NODE_ENV=production
 USER node
 
 EXPOSE 3001
-
-# Probes the full health endpoint: 200 for healthy or degraded, 503 when a
-# hard dependency is down. Uses node's fetch, so no curl/wget is needed.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3001) + '/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-
+# Contract deployment records (scripts/deploy-contract.sh writes
+# deployments/deployment-<network>.json); /api/v1/version reads the expected
+# WASM hash from it (#1190).
+COPY deployments/ deployments/
+# The commit this image was built from, reported by /api/v1/version and as the
+# error-reporting release (#1189, #1190). Last, so it only busts this layer.
+ARG GIT_SHA=unknown
+ENV GIT_SHA=$GIT_SHA
 CMD ["node", "api/dist/index.js"]

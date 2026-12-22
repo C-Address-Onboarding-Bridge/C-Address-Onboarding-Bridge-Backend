@@ -105,8 +105,8 @@ transactionsRouter.get('/', requireScopes('transactions:read'), async (req: Requ
   res.setHeader('ETag', etag);
   if (req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
   res.setHeader('X-Cache', res.getHeader('X-Cache') ?? 'MISS');
-  res.json(body);
-}));
+  res.json(result);
+});
 
 /**
  * Invalidate all transaction list cache entries.

@@ -234,6 +234,38 @@ jobs:
           BRIDGE_FEE_BPS: '30'
           API_KEYS: ci-test-key
 
+  integration-containers:
+    name: Repository & Queue Integration (testcontainers)
+    # #1199: real Postgres and Redis, started by testcontainers on the
+    # runner's Docker and removed afterwards (Ryuk reaps them if the job dies).
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js environment
+        uses: ./.github/actions/setup-node-env
+
+      - name: Pre-pull images
+        working-directory: .
+        run: docker pull -q postgres:16-alpine & docker pull -q redis:7-alpine & wait
+
+      - name: Run repository and queue tests
+        run: npm run test:containers
+        env:
+          NODE_ENV: test
+
+      - name: No test containers left behind
+        if: always()
+        working-directory: .
+        run: |
+          sleep 15  # Ryuk removes containers ~10s after the test process disconnects
+          left=$(docker ps -a --filter label=org.testcontainers=true --format '{{.ID}} {{.Image}}' | grep -v ryuk || true)
+          if [ -n "$left" ]; then echo "$left"; exit 1; fi
+
   webhook-sim:
     name: Webhook Simulation Tests
     runs-on: ubuntu-latest

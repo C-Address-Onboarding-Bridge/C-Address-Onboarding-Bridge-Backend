@@ -563,13 +563,44 @@ Run restore testing regularly, not only during incidents. A backup that has not 
 
 ## Read Replicas and Sharding Considerations
 
-These are future considerations, not current requirements.
+### Read replica (#1197)
 
-Read replicas:
+Set `DATABASE_REPLICA_URL` to a streaming replica of `DATABASE_URL`. Unset, nothing
+changes: every query uses the primary.
 
-- Good candidates: transaction history, analytics dashboards, audit log browsing.
-- Poor candidates: status polling that must observe immediately submitted transactions unless replica lag is acceptable.
-- Application config should eventually separate `DATABASE_URL` for writes from `DATABASE_READ_URL` for read-heavy endpoints.
+| Query | Pool |
+|---|---|
+| `GET /transactions` list and export (`listTransactions`) | replica, with the rules below |
+| transaction stats (`getTransactionStats`) | replica, with the rules below |
+| everything else: writes, migrations, auth, audit log, webhooks | primary |
+
+A read goes to the **primary** instead when:
+
+1. **The replica is lagging.** Lag is measured on the replica every
+   `DB_REPLICA_LAG_CHECK_INTERVAL_MS` (2 s), off the request path. Over
+   `DB_REPLICA_MAX_LAG_MS` (5 s) → primary. A replica that has replayed all the WAL it
+   received counts as 0 lag even when idle.
+2. **The replica is down or the lag could not be measured** (including before the
+   first measurement after start-up).
+3. **Read-your-writes.** After a tenant's successful `POST`/`PUT`/`PATCH`/`DELETE`, that
+   tenant's reads stay on the primary for `DB_REPLICA_READ_YOUR_WRITES_MS` (10 s), so a
+   resource it just created shows up in its next list. Other tenants keep using the
+   replica.
+
+The read-your-writes marker is per process. Behind a load balancer, a follow-up read can
+land on another instance that has not seen the write; there it is still bounded by the
+lag limit. Make the window at least as long as the lag limit.
+
+Metrics:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `db_pool_connections_total`, `_active`, `_idle`, `db_pool_waiting_requests` | `target` = `primary` / `replica` | per-pool connection gauges (the label is new; summing without it keeps the old meaning) |
+| `db_read_routes_total` | `target`, `reason` (`replica`, `replica_lagging`, `replica_unavailable`, `read_your_writes`, `no_replica`) | where each routed read went and why |
+| `db_replica_lag_seconds` | | last measured lag; `-1` when it could not be measured |
+
+A rising `db_read_routes_total{reason="replica_lagging"}` means the replica is not
+keeping up and the primary is taking the read load again.
 
 Partitioning/sharding:
 
@@ -577,6 +608,29 @@ Partitioning/sharding:
 - Other candidates: time-based partitions for `api_key_audit_log`, `webhook_delivery_log`, `webhook_events`, and possibly `transactions`.
 - Hash sharding by tenant/API key only if traffic becomes tenant-isolated and single-table partitioning is insufficient.
 - Keep transaction hash globally unique regardless of partitioning strategy.
+
+## Integration tests with real Postgres and Redis (#1199)
+
+`npm run test:containers -w api` starts `postgres:16-alpine` and `redis:7-alpine` with
+[testcontainers](https://node.testcontainers.org/), runs every `*.db.test.ts` and
+`*.container.test.ts` against them, and removes the containers afterwards. If the run is
+killed first, testcontainers' reaper (Ryuk) removes them when the test process
+disconnects. It needs Docker (Docker Desktop, Colima, Podman with the Docker socket, …).
+
+| File | Covers |
+|---|---|
+| `src/__tests__/containers/repositories.container.test.ts` | the transactions repository on a schema built by the real migrations 001 + 009: tenant scoping, filters, cursor paging, row mapping, stats |
+| `src/__tests__/containers/queue.container.test.ts` | the app's BullMQ queues and Redis connections with a real worker: delivery, queue options, delays, retries, idempotent recurring jobs |
+| `src/__tests__/db/readReplica.db.test.ts` | replica routing and per-target pool metrics |
+
+Already running Postgres or Redis? Set `TEST_DATABASE_URL` and/or `TEST_REDIS_URL` and
+that container is skipped. Each test file creates and drops its own database, so a shared
+server is safe; the queue tests empty the app's queues, so give them a throwaway Redis
+(or a spare db, e.g. `redis://localhost:6379/15`). The plain `npm test` run skips these
+files when neither variable is set.
+
+CI runs the suite in the `integration-containers` job, which also fails if any test
+container is left behind.
 
 ## Open Gaps Before Production Persistence
 

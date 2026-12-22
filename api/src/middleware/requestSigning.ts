@@ -58,7 +58,8 @@ const MAX_CLOCK_SKEW_SECONDS = 300;
 const NONCE_CACHE_TTL = MAX_CLOCK_SKEW_SECONDS * 2;
 
 /** Paths that must never require request signing (provider webhooks, docs, telemetry). */
-const SIGNING_EXEMPT_PREFIXES = ['/api/webhook/', '/api/docs', '/api/openapi.json', '/api/telemetry'];
+// /api/v1/version is public and cacheable (#1190): clients ask it before they have credentials.
+const SIGNING_EXEMPT_PREFIXES = ['/api/webhook/', '/api/docs', '/api/openapi.json', '/api/telemetry', '/api/v1/version', '/api/v2/version'];
 
 function isSigningExempt(path: string): boolean {
   return SIGNING_EXEMPT_PREFIXES.some((prefix) => path.startsWith(prefix));
