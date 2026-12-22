@@ -71,13 +71,13 @@ jobs:
     # red step does not hide the others' findings.
     - name: Initialize CodeQL
       if: ${{ !cancelled() }}
-      uses: github/codeql-action/init@v3
+      uses: github/codeql-action/init@v4
       with:
         languages: typescript
 
     - name: Perform CodeQL Analysis
       if: ${{ !cancelled() }}
-      uses: github/codeql-action/analyze@v3
+      uses: github/codeql-action/analyze@v4
 
     # No base/head: on pushes to main BASE == HEAD and the action errors.
     # Without them the action derives the commit range from the event.
