@@ -71,7 +71,7 @@ jobs:
       if: success()
       # Fork PRs get a read-only token; a failed comment must not fail the benchmark.
       continue-on-error: true
-      uses: actions/github-script@v7
+      uses: actions/github-script@v9
       with:
         script: |
           github.rest.issues.createComment({
