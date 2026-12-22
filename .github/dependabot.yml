@@ -33,3 +33,51 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+
+  # GitHub Actions used by workflows and the composite action (#1247).
+  # Weekly: action releases are less frequent than npm, and one grouped PR a
+  # week is easy to review. Majors get their own PR (they can change inputs).
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"                    # .github/workflows
+      - "/.github/actions/*"   # composite actions
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+      - "github-actions"
+
+  # Terraform providers in both roots (#1247).
+  - package-ecosystem: "terraform"
+    directories:
+      - "/infrastructure"
+      - "/infrastructure/cdn"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Etc/UTC"
+    groups:
+      terraform-providers:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+      - "terraform"

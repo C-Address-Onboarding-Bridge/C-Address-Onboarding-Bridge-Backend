@@ -36,10 +36,19 @@ COPY api/src/ api/src/
 COPY sdk/src/ sdk/src/
 
 # Install all dependencies (including dev dependencies for development)
-RUN npm ci
+# Then hand /app to the unprivileged `node` user (#1248). Unlike the
+# production image, /app is owned by `node`: hot reload and dev tooling write
+# caches there.
+RUN npm ci && chown -R node:node /app
+USER node
 
 # Expose API port
 EXPOSE 3001
+
+# Liveness only in dev: /health would report unhealthy whenever a backing
+# service is stopped, which is normal while developing.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3001) + '/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
 
 # Set development environment
 ENV NODE_ENV=development
