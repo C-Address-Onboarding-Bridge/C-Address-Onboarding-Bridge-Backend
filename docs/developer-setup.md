@@ -90,6 +90,40 @@ Redis:           redis://localhost:6379
 
 ---
 
+## Dev container
+
+The repository ships a dev container (`.devcontainer/`) with everything
+preinstalled, so setup is one step (#1259):
+
+- **GitHub Codespaces:** *Code → Codespaces → Create codespace on main*.
+- **VS Code:** install the *Dev Containers* extension, open the repository and
+  run **Dev Containers: Reopen in Container**. Docker must be running.
+
+What you get:
+
+| Piece | Version / detail |
+| --- | --- |
+| Node.js | 22 LTS (`typescript-node:1-22-bookworm` image) |
+| Rust | stable, `wasm32-unknown-unknown` target, Stellar CLI (installed on first create) |
+| Docker | docker-in-docker, for `docker compose` and image builds |
+| Terraform, GitHub CLI | latest |
+| Postgres 16, Redis 7 | compose services `postgres` and `redis`, already wired into `DATABASE_URL` / `REDIS_URL` |
+
+On first create, `.devcontainer/post-create.sh` runs `npm ci` and applies the
+database migrations. Then:
+
+```sh
+npm test --workspaces     # all test suites
+npm run dev -w api        # API on :3001, forwarded automatically
+cd contracts && cargo test
+```
+
+Extensions installed in the container: ESLint, Prettier, Vitest Explorer,
+rust-analyzer, Even Better TOML, HashiCorp Terraform, YAML, Docker, GitHub
+Actions and REST Client. The environment uses testnet RPC and runs with
+`JOBS_ENABLED=false`; set your own `BRIDGE_CONTRACT_ID` in a `.env` file to
+submit funded transactions.
+
 ## Manual Setup
 
 Use this if the bootstrap script doesn't fit your workflow.

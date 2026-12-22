@@ -1,0 +1,14 @@
+# Blackbox exporter modules (#1254). `tls_expiry` connects over HTTPS and
+# exposes probe_ssl_earliest_cert_expiry for the TLS certificate alerts.
+modules:
+  tls_expiry:
+    prober: http
+    timeout: 10s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      # The certificate is what matters here, not the response code.
+      valid_status_codes: []
+      fail_if_not_ssl: true
+      tls_config:
+        insecure_skip_verify: false

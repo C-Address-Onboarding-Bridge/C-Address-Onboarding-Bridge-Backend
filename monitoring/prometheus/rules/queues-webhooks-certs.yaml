@@ -1,0 +1,98 @@
+# Alerts for webhook dead-letter growth, BullMQ backlog age and TLS
+# certificate expiry (#1254). Thresholds and their reasoning are documented in
+# each runbook. Unit tests: monitoring/prometheus/tests/queues-webhooks-certs.test.yaml
+groups:
+  - name: c-address-bridge.webhooks
+    rules:
+      # Retries span 10 s + 60 s + 300 s, so a delivery reaches the DLQ about
+      # 6 minutes after its first failure. More than 10 new entries in an hour
+      # means a receiver (or our egress) is failing, not a one-off.
+      - alert: WebhookDLQGrowing
+        expr: delta(webhook_dlq_entries{job="c-address-bridge"}[1h]) > 10
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Webhook DLQ grew by {{ $value | humanize }} entries in the last hour"
+          description: >
+            Webhook deliveries are exhausting their retries and landing in the
+            dead letter queue. Check which receivers are failing and redeliver
+            once fixed.
+          runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/webhook-dlq.md"
+
+      # 100 undelivered events is past what a merchant can reconcile by hand.
+      - alert: WebhookDLQLarge
+        expr: webhook_dlq_entries{job="c-address-bridge"} > 100
+        for: 15m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Webhook DLQ holds {{ $value | humanize }} entries"
+          description: >
+            More than 100 webhook deliveries are dead-lettered and not
+            redelivered. Merchants are missing transaction events.
+          runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/webhook-dlq.md"
+
+  - name: c-address-bridge.queues
+    rules:
+      # Jobs normally start within seconds. A 5-minute-old waiting job means
+      # workers are down, stuck or far behind.
+      - alert: QueueBacklogStale
+        expr: max by (queue) (bullmq_queue_oldest_waiting_job_age_seconds{job="c-address-bridge"}) > 300
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Queue {{ $labels.queue }}: oldest waiting job is {{ $value | humanizeDuration }} old"
+          description: >
+            Jobs in {{ $labels.queue }} are waiting more than 5 minutes to
+            start. Workers may be down, crashing or saturated.
+          runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/queue-backlog.md"
+
+      # 15 minutes delays webhook retries and audit writes past their SLA.
+      - alert: QueueBacklogCritical
+        expr: max by (queue) (bullmq_queue_oldest_waiting_job_age_seconds{job="c-address-bridge"}) > 900
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Queue {{ $labels.queue }}: oldest waiting job is {{ $value | humanizeDuration }} old"
+          description: >
+            Jobs in {{ $labels.queue }} have waited more than 15 minutes.
+            Webhook retries and audit log writes are delayed.
+          runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/queue-backlog.md"
+
+  - name: c-address-bridge.tls
+    rules:
+      # probe_ssl_earliest_cert_expiry comes from the blackbox exporter's
+      # tls-expiry job (infrastructure/observability/prometheus.yml).
+      # 21 days leaves three weekly chances to fix a failed auto-renewal.
+      - alert: TLSCertificateExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="tls-expiry"} - time()) / 86400 < 21
+        for: 1h
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in {{ $value | humanize }} days"
+          description: >
+            The certificate served by {{ $labels.instance }} expires in under
+            21 days. Automatic renewal has probably failed.
+          runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/cert-expiry.md"
+
+      - alert: TLSCertificateExpiryCritical
+        expr: (probe_ssl_earliest_cert_expiry{job="tls-expiry"} - time()) / 86400 < 7
+        for: 10m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in {{ $value | humanize }} days"
+          description: >
+            The certificate served by {{ $labels.instance }} expires within a
+            week. Clients will start failing TLS when it does.
+          runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/cert-expiry.md"

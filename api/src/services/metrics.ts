@@ -358,3 +358,119 @@ export const auditLogInsertFailureCounter = new Counter({
   help: "Number of failed INSERTs into audit_log_entries / audit_log_checkpoints",
   registers: [register],
 });
+
+// ─── Webhook delivery and job queue metrics (#1254, #1257) ─────────────────
+
+export const webhookDeliveriesTotal = new Counter({
+  name: 'webhook_deliveries_total',
+  help: 'Webhook deliveries by final or interim outcome: delivered, retry_scheduled, dead_lettered',
+  labelNames: ['event', 'outcome'],
+  registers: [register],
+});
+
+export const webhookDeliveryAttemptsTotal = new Counter({
+  name: 'webhook_delivery_attempts_total',
+  help: 'Individual webhook HTTP attempts by result (success or failure)',
+  labelNames: ['result'],
+  registers: [register],
+});
+
+export const webhookDeliveryAttemptNumber = new Histogram({
+  name: 'webhook_delivery_attempt_number',
+  help: 'Attempt number (1 = first try) at which a delivery succeeded or was dead-lettered; shows retry depth',
+  labelNames: ['outcome'],
+  buckets: [1, 2, 3, 4],
+  registers: [register],
+});
+
+export const webhookDeliveryDuration = new Histogram({
+  name: 'webhook_delivery_duration_seconds',
+  help: 'Duration of one webhook HTTP attempt in seconds',
+  labelNames: ['result'],
+  buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+  registers: [register],
+});
+
+let webhookDlqSizeSource: (() => Promise<number>) | undefined;
+
+/** Lets the webhook service report its dead letter queue size on each scrape. */
+export function setWebhookDlqSizeSource(source: () => Promise<number>): void {
+  webhookDlqSizeSource = source;
+}
+
+export const webhookDlqEntries = new Gauge({
+  name: 'webhook_dlq_entries',
+  help: 'Webhook deliveries currently in the dead letter queue',
+  registers: [register],
+  async collect() {
+    if (!webhookDlqSizeSource) return;
+    try {
+      this.set(await webhookDlqSizeSource());
+    } catch {
+      // Leave the last value; a failed store read must not break /metrics.
+    }
+  },
+});
+
+export interface QueueStatsSample {
+  queue: string;
+  waiting: number;
+  active: number;
+  failed: number;
+  delayed: number;
+  /** Enqueue time (epoch ms) of the oldest waiting job, if any. */
+  oldestWaitingTimestamp?: number;
+}
+
+let queueStatsSource: (() => Promise<QueueStatsSample[]>) | undefined;
+
+/** Lets the job layer report BullMQ queue stats on each scrape. */
+export function setQueueStatsSource(source: () => Promise<QueueStatsSample[]>): void {
+  queueStatsSource = source;
+}
+
+// prom-client runs every metric's collect() in parallel during one scrape, so
+// both queue gauges share a single read of the queues per scrape.
+let queueStatsInFlight: { at: number; samples: Promise<QueueStatsSample[] | undefined> } | undefined;
+
+function queueStatsForScrape(): Promise<QueueStatsSample[] | undefined> {
+  if (!queueStatsSource) return Promise.resolve(undefined);
+  const now = Date.now();
+  if (!queueStatsInFlight || now - queueStatsInFlight.at > 1000) {
+    // Redis unreachable: resolve undefined and keep the last values.
+    queueStatsInFlight = { at: now, samples: queueStatsSource().catch(() => undefined) };
+  }
+  return queueStatsInFlight.samples;
+}
+
+export const bullmqQueueJobs = new Gauge({
+  name: 'bullmq_queue_jobs',
+  help: 'BullMQ jobs per queue and state (waiting, active, failed, delayed)',
+  labelNames: ['queue', 'state'],
+  registers: [register],
+  async collect() {
+    const samples = await queueStatsForScrape();
+    for (const s of samples ?? []) {
+      for (const state of ['waiting', 'active', 'failed', 'delayed'] as const) {
+        this.set({ queue: s.queue, state }, s[state]);
+      }
+    }
+  },
+});
+
+export const bullmqOldestWaitingAge = new Gauge({
+  name: 'bullmq_queue_oldest_waiting_job_age_seconds',
+  help: 'Age in seconds of the oldest waiting job per BullMQ queue (0 when the queue is empty)',
+  labelNames: ['queue'],
+  registers: [register],
+  async collect() {
+    const samples = await queueStatsForScrape();
+    const now = Date.now();
+    for (const s of samples ?? []) {
+      this.set(
+        { queue: s.queue },
+        s.oldestWaitingTimestamp ? Math.max(0, (now - s.oldestWaitingTimestamp) / 1000) : 0,
+      );
+    }
+  },
+});

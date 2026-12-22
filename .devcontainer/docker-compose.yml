@@ -1,0 +1,50 @@
+# Services for the dev container (#1259). From the workspace, Postgres and
+# Redis are reached by service name (postgres, redis).
+services:
+  workspace:
+    image: mcr.microsoft.com/devcontainers/typescript-node:1-22-bookworm
+    volumes:
+      - ..:/workspaces/${localWorkspaceFolderBasename:-C-Address-Onboarding-Bridge-Backend}:cached
+    command: sleep infinity
+    environment:
+      NODE_ENV: development
+      PORT: "3001"
+      DATABASE_URL: postgres://bridge:bridge@postgres:5432/bridge
+      REDIS_URL: redis://redis:6379
+      SOROBAN_RPC_URL: https://soroban-testnet.stellar.org
+      SOROBAN_NETWORK_PASSPHRASE: Test SDF Network ; September 2015
+      BRIDGE_FEE_BPS: "30"
+      API_KEYS: dev-api-key
+      WEBHOOK_SIGNING_SECRET: dev-signing-secret-change-in-prod
+      JOBS_ENABLED: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bridge
+      POSTGRES_PASSWORD: bridge
+      POSTGRES_DB: bridge
+    volumes:
+      - devcontainer_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bridge -d bridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  devcontainer_postgres:

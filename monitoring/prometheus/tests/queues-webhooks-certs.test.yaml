@@ -1,0 +1,106 @@
+# promtool test rules monitoring/prometheus/tests/queues-webhooks-certs.test.yaml
+rule_files:
+  - ../rules/queues-webhooks-certs.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # DLQ: +2 entries a minute crosses the 10/hour threshold.
+  - interval: 1m
+    input_series:
+      - series: 'webhook_dlq_entries{job="c-address-bridge"}'
+        values: '0+2x90'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WebhookDLQGrowing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: WebhookDLQGrowing
+        exp_alerts:
+          - exp_labels: { severity: warning, team: platform, job: c-address-bridge }
+            exp_annotations:
+              summary: "Webhook DLQ grew by 61 entries in the last hour"
+              description: "Webhook deliveries are exhausting their retries and landing in the dead letter queue. Check which receivers are failing and redeliver once fixed.\n"
+              runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/webhook-dlq.md"
+
+  # DLQ size: 150 entries for 15 minutes is critical; a flat DLQ never alerts "growing".
+  - interval: 1m
+    input_series:
+      - series: 'webhook_dlq_entries{job="c-address-bridge"}'
+        values: '150x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebhookDLQLarge
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: WebhookDLQLarge
+        exp_alerts:
+          - exp_labels: { severity: critical, team: platform, job: c-address-bridge }
+            exp_annotations:
+              summary: "Webhook DLQ holds 150 entries"
+              description: "More than 100 webhook deliveries are dead-lettered and not redelivered. Merchants are missing transaction events.\n"
+              runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/webhook-dlq.md"
+      - eval_time: 20m
+        alertname: WebhookDLQGrowing
+        exp_alerts: []
+
+  # Queue age grows by 60 s a minute: stale after 5 min (+10 min for), critical after 15 (+5).
+  - interval: 1m
+    input_series:
+      - series: 'bullmq_queue_oldest_waiting_job_age_seconds{job="c-address-bridge",queue="webhook-retry"}'
+        values: '0+60x40'
+      - series: 'bullmq_queue_oldest_waiting_job_age_seconds{job="c-address-bridge",queue="async-pipeline"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: QueueBacklogStale
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: QueueBacklogStale
+        exp_alerts:
+          - exp_labels: { severity: warning, team: platform, queue: webhook-retry }
+            exp_annotations:
+              summary: "Queue webhook-retry: oldest waiting job is 16m 0s old"
+              description: "Jobs in webhook-retry are waiting more than 5 minutes to start. Workers may be down, crashing or saturated.\n"
+              runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/queue-backlog.md"
+      - eval_time: 16m
+        alertname: QueueBacklogCritical
+        exp_alerts: []
+      - eval_time: 21m
+        alertname: QueueBacklogCritical
+        exp_alerts:
+          - exp_labels: { severity: critical, team: platform, queue: webhook-retry }
+            exp_annotations:
+              summary: "Queue webhook-retry: oldest waiting job is 21m 0s old"
+              description: "Jobs in webhook-retry have waited more than 15 minutes. Webhook retries and audit log writes are delayed.\n"
+              runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/queue-backlog.md"
+
+  # Certificates: one at 10 days (warning only), one at 3 days (both).
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="tls-expiry",instance="https://api.example.test"}'
+        values: '864000x90'   # epoch 864000 = 10 days after time 0
+      - series: 'probe_ssl_earliest_cert_expiry{job="tls-expiry",instance="https://cdn.example.test"}'
+        values: '259200x90'   # 3 days
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: TLSCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels: { severity: warning, team: platform, job: tls-expiry, instance: "https://api.example.test" }
+            exp_annotations:
+              summary: "TLS certificate for https://api.example.test expires in 9.951 days"
+              description: "The certificate served by https://api.example.test expires in under 21 days. Automatic renewal has probably failed.\n"
+              runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/cert-expiry.md"
+          - exp_labels: { severity: warning, team: platform, job: tls-expiry, instance: "https://cdn.example.test" }
+            exp_annotations:
+              summary: "TLS certificate for https://cdn.example.test expires in 2.951 days"
+              description: "The certificate served by https://cdn.example.test expires in under 21 days. Automatic renewal has probably failed.\n"
+              runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/cert-expiry.md"
+      - eval_time: 70m
+        alertname: TLSCertificateExpiryCritical
+        exp_alerts:
+          - exp_labels: { severity: critical, team: platform, job: tls-expiry, instance: "https://cdn.example.test" }
+            exp_annotations:
+              summary: "TLS certificate for https://cdn.example.test expires in 2.951 days"
+              description: "The certificate served by https://cdn.example.test expires within a week. Clients will start failing TLS when it does.\n"
+              runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/cert-expiry.md"
