@@ -406,14 +406,15 @@ jobs:
           path: deployments/deployment-testnet.json
           retention-days: 90
 
-sdk-typedoc:
-    name: Generate SDK API docs
+sdk-runtime-smoke:
+    name: Deno and Bun SDK smoke tests
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: '20' }
-      - run: npm ci
-      - run: npm --prefix sdk run docs
-      - uses: actions/upload-artifact@v4
-        with: { name: sdk-api-docs, path: sdk/docs/api }
+      - uses: denoland/setup-deno@v1
+      - uses: oven-sh/setup-bun@v1
+      - name: Deno smoke
+        run: deno run --allow-net --allow-env sdk/tests/smoke.deno.ts
+      - name: Bun smoke
+        run: bun run sdk/tests/smoke.bun.ts

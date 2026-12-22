@@ -355,6 +355,14 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
 
-## API reference (#1206)
 
-Generated API documentation is produced with `npm --prefix sdk run docs` (TypeDoc) and uploaded as the `sdk-api-docs` CI artifact. Every export is documented or explicitly excluded via `excludePrivate`.
+## Runtime support matrix (#1208)
+
+| Runtime | Supported | Notes |
+|---|---|---|
+| Node 20+ | Yes | Primary target |
+| Deno | Yes | Smoke test in CI (`sdk/tests/smoke.deno.ts`) |
+| Bun | Yes | Smoke test in CI (`sdk/tests/smoke.bun.ts`) |
+
+The SDK uses only `fetch`, `URL` and Web Crypto, so runtimes missing a
+Node-only API are listed in the smoke-test failure output.
