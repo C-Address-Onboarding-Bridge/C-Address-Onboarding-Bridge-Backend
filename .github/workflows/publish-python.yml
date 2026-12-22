@@ -1,0 +1,50 @@
+name: Publish Python package (TestPyPI)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'python-v*'
+
+jobs:
+  publish:
+    name: Type-check, test, and publish to TestPyPI
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install type-check and build tooling
+        run: pip install mypy build twine
+
+      - name: Install the package in editable mode
+        working-directory: examples/python
+        run: pip install -e .
+
+      - name: Type-check with mypy
+        working-directory: examples/python
+        run: mypy
+
+      - name: Run unit tests
+        working-directory: examples/python
+        run: python -m unittest discover -s tests
+
+      - name: Build sdist and wheel
+        working-directory: examples/python
+        run: python -m build
+
+      - name: Validate distributions
+        working-directory: examples/python
+        run: twine check dist/*
+
+      - name: Publish to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          password: ${{ secrets.TESTPYPI_API_TOKEN }}

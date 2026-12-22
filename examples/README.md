@@ -31,10 +31,17 @@ CI lints and builds it via the `React (Vite) Example` job whenever `examples/`, 
 
 Use these maintained clients. They are the only ones built and run by CI. Each sends the key as `X-API-Key`, and `/fund` takes `{ signedXdr }`:
 
+The Python and Rust clients are promoted to typed, testable packages rather than copy-paste examples:
+
+| Language | Package | Tests & checks | Install / build |
+|----------|---------|----------------|-----------------|
+| Python | [`python/c_address_bridge/`](python/c_address_bridge/) — typed client with `py.typed` marker | `python -m unittest discover -s tests` + `mypy` (both run in CI) | `pip install -e .`, published to TestPyPI via [`.github/workflows/publish-python.yml`](../.github/workflows/publish-python.yml) |
+| Rust | [`rust/`](rust/) — the `c-address-bridge` crate | `cargo test` (quote/status wire types) + `cargo doc --no-deps`, both run in CI | `cargo build --example bridge` |
+
+The remaining clients are maintained examples:
+
 | Language | Client | Example program |
 |----------|--------|-----------------|
-| Python | [`python/c_address_bridge/`](python/c_address_bridge/) | [`python/main.py`](python/main.py) |
-| Rust | [`rust/`](rust/) | `cargo run --example bridge` |
 | Go | [`go/caddressbridge/`](go/caddressbridge/) | [`go/main.go`](go/main.go) |
 | Java | [`java/src/main/java/com/caddressbridge/`](java/src/main/java/com/caddressbridge/) | `mvn -q exec:java` |
 
@@ -81,8 +88,8 @@ This starts the mock server and runs each language example in sequence.
 
 | Language | Install / build |
 |----------|-----------------|
-| Python | `pip install -e .` (stdlib only, no deps) |
-| Rust | `cargo build --example bridge` |
+| Python | `pip install -e .` (stdlib only at runtime); also on TestPyPI |
+| Rust | `cargo build --example bridge`; the crate itself is `c-address-bridge` |
 | Go | `go build .` |
 | Java | `mvn package` |
 

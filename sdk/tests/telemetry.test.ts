@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TelemetryClient, SDK_VERSION } from '../src/telemetry';
 import { NoopTelemetryTransport, FetchTelemetryTransport } from '../src/telemetry';
+import { isTelemetryGloballyDisabled } from '../src/telemetry';
 
 describe('NoopTelemetryTransport', () => {
   it('send does not throw for single event', () => {
@@ -286,4 +287,61 @@ describe('TelemetryClient', () => {
     expect(batch[0].method).toBe('method_0');
     expect(batch[99].method).toBe('method_99');
   });
-});
+});
+describe('global telemetry kill switch (#1221)', () => {
+  const KILL_SWITCH_VARS = ['SDK_TELEMETRY_DISABLED', 'C_ADDRESS_TELEMETRY_DISABLED'] as const;
+
+  afterEach(() => {
+    for (const name of KILL_SWITCH_VARS) delete process.env[name];
+    delete process.env.SDK_TELEMETRY_ENABLED;
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(KILL_SWITCH_VARS)('is detected from %s', (name) => {
+    process.env[name] = '1';
+    expect(isTelemetryGloballyDisabled()).toBe(true);
+    delete process.env[name];
+    expect(isTelemetryGloballyDisabled()).toBe(false);
+  });
+
+  it('overrides an explicit telemetry.enabled: true in code', async () => {
+    vi.useFakeTimers();
+    try {
+      process.env.SDK_TELEMETRY_DISABLED = 'true';
+      const sendMock = vi.fn();
+      const transport = { send: sendMock };
+      const client = new TelemetryClient({
+        enabled: true,
+        endpoint: 'https://telemetry.example.com',
+        transport,
+        intervalMs: 60_000,
+      });
+
+      client.record({ method: 'getQuote', responseTimeMs: 10 });
+      client.destroy(); // would otherwise flush anything still queued
+
+      expect(sendMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends no HTTP request when the kill switch is set', async () => {
+    process.env.SDK_TELEMETRY_DISABLED = 'true';
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const transport = new FetchTelemetryTransport('https://telemetry.example.com');
+    transport.send({
+      sdkVersion: SDK_VERSION,
+      nodeVersion: 'v20.0.0',
+      platform: 'linux',
+      method: 'getQuote',
+      responseTimeMs: 10,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

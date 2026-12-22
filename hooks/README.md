@@ -104,6 +104,56 @@ Options:
 | `enabled` | `boolean` | `true` | Set to `false` to suppress fetching |
 | `pollIntervalMs` | `number` | — | When set, polls at this interval until a terminal status is reached |
 
+## `useTransactions`
+
+Lists transaction history with filters and cursor pagination, built on the SDK's `iterateTransactions()` pagination helper. Supports loading, error and empty states, page accumulation, `fetchNextPage()` and `refetch()`.
+
+```tsx
+import { useTransactions } from '@c-address-bridge/react-hooks';
+
+const config = { baseUrl: 'https://api.bridge.example.com', apiKey: 'my-key' };
+
+function History() {
+  const { data, error, loading, isEmpty, fetchNextPage, refetch } = useTransactions(
+    config,
+    { status: 'pending', fromDate: '2024-01-01' },
+    { pageSize: 50 },
+  );
+
+  if (loading && !data) return <p>Loading transactions...</p>;
+  if (error)           return <p>Error: {error.message} <button onClick={refetch}>Retry</button></p>;
+  if (isEmpty)         return <p>No transactions yet.</p>;
+
+  return (
+    <ul>
+      {data?.map((tx) => (
+        <li key={tx.id}>{tx.hash} — {tx.status}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+| Return field | Type | Description |
+|---|---|---|
+| `data` | `Transaction[] \| undefined` | Transactions loaded so far; pages are appended by `fetchNextPage()` |
+| `page` | `PaginatedResponse<Transaction> \| undefined` | Raw last page, exposing `nextCursor` / `hasMore` |
+| `error` | `Error \| undefined` | Last fetch error |
+| `loading` | `boolean` | `true` while a page request is in-flight |
+| `isEmpty` | `boolean` | `true` when a page loaded successfully with zero transactions |
+| `fetchNextPage()` | `() => void` | Requests the next page using the cursor returned by the last page |
+| `refetch()` | `() => void` | Restarts from the first page |
+
+Options:
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | `boolean` | `true` | Set to `false` to suppress fetching |
+| `pageSize` | `number` | — | Page size sent as the `limit` query parameter |
+| `accumulate` | `boolean` | `true` | Append pages on `fetchNextPage()` instead of replacing them |
+
+Filters (`TransactionFilters`): `status`, `fromDate`, `toDate`, `minAmount`, `maxAmount`. Changing the filters resets pagination and clears loaded pages immediately.
+
 ## `useFund`
 
 Drives the full funding flow: **prepare → sign in wallet → submit → poll status**. Manages step state, idempotency keys, and error handling.

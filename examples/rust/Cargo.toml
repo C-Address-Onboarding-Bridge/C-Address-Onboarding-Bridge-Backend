@@ -3,6 +3,16 @@ name = "c-address-bridge"
 version = "0.1.0"
 edition = "2021"
 description = "Rust client for the C-Address Onboarding Bridge API"
+readme = "README.md"
+license = "MIT"
+repository = "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend"
+documentation = "https://docs.rs/c-address-bridge"
+keywords = ["stellar", "soroban", "bridge", "onboarding", "sdk"]
+categories = ["api-bindings", "cryptography::cryptocurrencies"]
+
+[lib]
+name = "c_address_bridge"
+path = "src/lib.rs"
 
 [dependencies]
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

@@ -57,3 +57,4 @@ export {
   parseTokenAmount,
   getDefaultDecimals,
 } from './token.js';
+export { isTelemetryGloballyDisabled } from './telemetry.js';

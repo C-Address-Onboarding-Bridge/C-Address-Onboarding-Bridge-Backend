@@ -70,6 +70,8 @@ See the [Wallet Integration Guide](../docs/wallet-integration.md) for the full f
 | `telemetry.endpoint` | `string` | — | URL to POST telemetry batches to |
 | `telemetry.intervalMs` | `number` | `60_000` | How often to flush the telemetry buffer |
 
+Regardless of the values above, setting `SDK_TELEMETRY_DISABLED=1` (or `C_ADDRESS_TELEMETRY_DISABLED=1`) in the environment disables telemetry for every client in the process.
+
 ```ts
 import { BridgeClient } from '@c-address-bridge/sdk';
 
@@ -267,6 +269,29 @@ The SDK can emit anonymous usage telemetry when enabled. It is opt-out and can a
 
 The payload includes only non-PII metadata: SDK version, Node.js version, platform, invoked method, response time, and error type. No API keys, addresses, or transaction data are collected.
 
+### Payload fields
+
+| Field | Description |
+|---|---|
+| `sdkVersion` | SDK version (never the host app's package version) |
+| `nodeVersion` | Node.js runtime version, or `unknown` in browsers |
+| `platform` | OS platform, or `unknown` in browsers |
+| `method` | SDK method invoked (e.g. `getQuote`) |
+| `responseTimeMs` | Request duration in milliseconds |
+| `errorType` | Error class name, only present when a request failed |
+
+### Global kill switch
+
+For privacy-sensitive environments, either environment variable below disables telemetry for every client in the process and overrides any code configuration, including an explicit `telemetry: { enabled: true }`:
+
+```bash
+export SDK_TELEMETRY_DISABLED=1
+# or
+export C_ADDRESS_TELEMETRY_DISABLED=1
+```
+
+Precedence: kill switch env var → `telemetry.enabled` config → `SDK_TELEMETRY_ENABLED=false` → default (opt-in). See [docs/telemetry.md](../docs/telemetry.md) for the full field-by-field guarantees.
+
 ## Lifecycle and cleanup
 
 Every client owns background timers (telemetry flushing, offline health poll). Call `destroy()` when you are done:
@@ -311,7 +336,11 @@ mock.onQuote().replyError(503, 'Service temporarily unavailable');
 mock.onStatus(MOCK_TX_HASH).reply(200, fixtures.transactionStatus('success'));
 mock.onStatus().reply(200, fixtures.transactionStatus('failed'));
 
-// Generic route override (useful for paginated endpoints)
+// Transaction history (GET /api/v1/transactions)
+mock.onTransactions().reply(200, fixtures.transactionsPage({ data: [], nextCursor: null, hasMore: false }, 0));
+mock.onTransactions().reply(200, fixtures.transactionsPage({ nextCursor: 'cursor-2' }, 2));
+
+// Generic route override (useful for any other endpoint)
 mock.onRoute('GET', '/api/v1/transactions').reply(200, {
   data: [{ id: 'tx1' }],
   nextCursor: null,
@@ -351,25 +380,7 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 | `fixtures.apiError(message, code?)` | `{ message, code? }` |
 | `fixtures.token(overrides?)` | `Token` |
 | `fixtures.transaction(overrides?)` | `Transaction` |
+| `fixtures.transactionsPage(overrides?, count?)` | `PaginatedResponse<Transaction>` |
 | `fixtures.tokenMetadata(overrides?)` | `TokenMetadata` |
 
-Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
-
-## Dual ESM and CJS builds
-
-The SDK ships two builds from the same TypeScript sources:
-
-| Condition | Entry | Format |
-|---|---|---|
-| `import` | `dist/esm/index.js` (with `dist/esm/package.json` marking `type: module`) | ESM |
-| `require` | `dist/index.js` | CommonJS |
-
-Every subpath in the `exports` map (`./core`, `./offline`, `./events`, `./telemetry`, `./pagination`, `./errors`, `./testing`) lists a `types` entry first and exists in both formats. Two checks guard this in CI:
-
-- `npm run build:strict-consumer` compiles a strict `strict: true` consumer against the emitted declarations.
-- `npm run check:exports` smoke-tests that both `require('@c-address-bridge/sdk')` and `import('@c-address-bridge/sdk')` — plus every subpath and its `.d.ts` files — resolve from the built output.
-
-```bash
-npm run build          # emits dist/ (CJS) and dist/esm/ (ESM)
-npm run check:exports  # imports the package both ways and verifies the types
-```
+Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`, `MOCK_TRANSACTION_FILTERS`.
