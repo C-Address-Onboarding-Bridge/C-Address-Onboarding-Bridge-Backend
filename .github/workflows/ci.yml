@@ -406,14 +406,12 @@ jobs:
           path: deployments/deployment-testnet.json
           retention-days: 90
 
-  check-generated-types:
-    name: SDK generated types are current
+sdk-consumer-contract:
+    name: SDK consumer contract tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - name: Regenerate types and fail on drift
-        run: |
-          node sdk/scripts/generate-types.mjs
-          git diff --exit-code -- sdk/src/generated/types.ts
+      - run: npm ci
+      - run: npm --prefix sdk test -- --run tests/consumer-contract.test.ts
