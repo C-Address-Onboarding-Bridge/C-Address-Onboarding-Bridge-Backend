@@ -58,3 +58,5 @@ export {
   type LocaleMetadata,
   type MessageCatalog,
 } from './i18n/index.js';
+
+export { resolveIdempotencyKey } from './idempotency.js';
