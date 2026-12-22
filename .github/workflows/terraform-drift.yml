@@ -1,0 +1,131 @@
+# Scheduled Terraform drift detection (#1258).
+#
+# Runs `terraform plan` against each environment's real state with a
+# read-only role. A non-empty plan means someone changed infrastructure
+# outside Terraform (or main has unapplied changes); the job opens one issue
+# per environment, or comments on the open one, listing only resource
+# addresses and actions, never attribute values.
+#
+# Setup (see docs/terraform-drift.md):
+#   - GitHub environments `drift-dev`, `drift-staging`, `drift-production`,
+#     each with secret AWS_TERRAFORM_READONLY_ROLE_ARN and the TF_VAR_* secrets
+#     below. Environments without the role secret are skipped.
+name: Terraform drift
+
+on:
+  schedule:
+    - cron: '17 6 * * *' # daily, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC to assume the read-only role
+  issues: write   # open or update the drift issue
+
+concurrency:
+  group: terraform-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    name: Drift (${{ matrix.environment }})
+    # Never on forks: they have neither the role nor the state.
+    if: github.repository == 'C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, staging, production]
+    environment: drift-${{ matrix.environment }}
+    env:
+      ROLE_ARN: ${{ secrets.AWS_TERRAFORM_READONLY_ROLE_ARN }}
+      TF_IN_AUTOMATION: 'true'
+      TF_VAR_environment: ${{ matrix.environment }}
+      TF_VAR_db_username: ${{ secrets.TF_VAR_DB_USERNAME }}
+      TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD }}
+      TF_VAR_redis_auth_token: ${{ secrets.TF_VAR_REDIS_AUTH_TOKEN }}
+      TF_VAR_redis_subnet_group_name: ${{ vars.TF_VAR_REDIS_SUBNET_GROUP_NAME }}
+      TF_VAR_redis_security_group_id: ${{ vars.TF_VAR_REDIS_SECURITY_GROUP_ID }}
+      TF_VAR_db_security_group_id: ${{ vars.TF_VAR_DB_SECURITY_GROUP_ID }}
+      TF_VAR_db_subnet_group_name: ${{ vars.TF_VAR_DB_SUBNET_GROUP_NAME }}
+      TF_VAR_cdn_api_origin_domain: ${{ secrets.TF_VAR_CDN_API_ORIGIN_DOMAIN }}
+      TF_VAR_cdn_origin_verify_secret: ${{ secrets.TF_VAR_CDN_ORIGIN_VERIFY_SECRET }}
+    defaults:
+      run:
+        working-directory: infrastructure
+    steps:
+      - name: Skip when not configured
+        id: gate
+        working-directory: .
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::notice::AWS_TERRAFORM_READONLY_ROLE_ARN is not set for drift-${{ matrix.environment }}; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: terraform-drift-${{ matrix.environment }}
+          aws-region: us-east-1
+
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.gate.outputs.run == 'true'
+        with:
+          terraform_wrapper: false
+
+      - name: terraform init
+        if: steps.gate.outputs.run == 'true'
+        run: terraform init -input=false -backend-config=env/${{ matrix.environment }}.backend.hcl
+
+      - name: terraform plan
+        id: plan
+        if: steps.gate.outputs.run == 'true'
+        # -lock=false: the role is read-only and must not take the state lock.
+        # Exit code 2 means "changes present"; 1 is a real error.
+        run: |
+          set +e
+          terraform plan -input=false -lock=false -no-color -detailed-exitcode -out=drift.tfplan > /dev/null
+          code=$?
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" = 1 ]; then exit 1; fi
+          if [ "$code" = 2 ]; then
+            # Addresses and actions only: attribute values can hold secrets.
+            terraform show -json drift.tfplan \
+              | jq -r '.resource_changes[] | select(.change.actions != ["no-op"]) | "- `\(.address)`: \(.change.actions | join(", "))"' \
+              > "$RUNNER_TEMP/drift.md"
+          fi
+
+      - name: Open or update the drift issue
+        if: steps.plan.outputs.exitcode == '2'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT: ${{ matrix.environment }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Terraform drift detected: $ENVIRONMENT"
+          {
+            echo "The scheduled plan for **$ENVIRONMENT** is not empty ([run]($RUN_URL))."
+            echo
+            cat "$RUNNER_TEMP/drift.md"
+            echo
+            echo "Either apply main to bring the environment back in line, or codify the manual change. See docs/terraform-drift.md."
+          } > "$RUNNER_TEMP/body.md"
+          gh label create terraform-drift --color B60205 --description "Scheduled plan found drift" 2>/dev/null || true
+          # De-duplicate: one open issue per environment, matched by exact title.
+          existing=$(gh issue list --state open --label terraform-drift --search "\"$title\" in:title" --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --title "$title" --label terraform-drift --body-file "$RUNNER_TEMP/body.md"
+          fi
