@@ -1,6 +1,10 @@
-import { Registry, collectDefaultMetrics, Counter, Histogram, Gauge } from 'prom-client';
+import { Registry, collectDefaultMetrics, Counter, Histogram, Gauge, OpenMetricsContentType } from 'prom-client';
+import { trace, TraceFlags } from '@opentelemetry/api';
 
-export const register = new Registry();
+// OpenMetrics output is required for exemplars: the Prometheus text format has
+// no syntax for them (#1255). Prometheus negotiates the format on its own.
+export const register = new Registry<OpenMetricsContentType>();
+register.setContentType(Registry.OPENMETRICS_CONTENT_TYPE);
 
 collectDefaultMetrics({ register });
 
@@ -17,7 +21,33 @@ export const httpRequestDuration = new Histogram({
   labelNames: ['method', 'path', 'status'],
   buckets: [0.005, 0.01, 0.05, 0.1, 0.5, 1, 5],
   registers: [register],
+  // Each bucket keeps the trace id of a recent request as an exemplar, so a
+  // latency spike in Grafana links straight to that trace in Jaeger (#1255).
+  enableExemplars: true,
 });
+
+type HttpLabels = { method: string; path: string; status: string };
+
+/**
+ * The trace id of the active span, when that span is sampled. Unsampled
+ * traces never reach Jaeger, so an exemplar pointing at one would be a dead
+ * link. Capture it while the request's context is active (at request start):
+ * by the time `res.on('finish')` fires the context may be gone.
+ */
+export function currentSampledTraceId(): string | undefined {
+  const ctx = trace.getActiveSpan()?.spanContext();
+  if (!ctx || !(ctx.traceFlags & TraceFlags.SAMPLED)) return undefined;
+  return ctx.traceId;
+}
+
+/** Record one request's latency, attaching `traceId` as an exemplar when present. */
+export function observeHttpRequestDuration(labels: HttpLabels, seconds: number, traceId?: string): void {
+  httpRequestDuration.observe({
+    labels,
+    value: seconds,
+    exemplarLabels: traceId ? { trace_id: traceId } : {},
+  });
+}
 
 export const httpResponseSize = new Histogram({
   name: 'http_response_size_bytes',

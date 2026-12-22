@@ -72,20 +72,24 @@
       "targets": [
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "exemplar": true,
           "expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{job=\"c-address-bridge\"}[5m])) by (le))",
           "legendFormat": "p50"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "exemplar": true,
           "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job=\"c-address-bridge\"}[5m])) by (le))",
           "legendFormat": "p95"
         },
         {
           "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "exemplar": true,
           "expr": "histogram_quantile(0.99, sum(rate(http_request_duration_seconds_bucket{job=\"c-address-bridge\"}[5m])) by (le))",
           "legendFormat": "p99"
         }
       ],
+      "description": "Exemplar dots are individual requests; click one to open its trace in Jaeger (#1255).",
       "title": "Request Latency (p50/p95/p99)",
       "type": "timeseries"
     },

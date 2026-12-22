@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 
 process.env.NODE_ENV = 'test';
 
-import { register, httpRequestCounter, httpRequestDuration, activeRequestsGauge, circuitBreakerState, updateCircuitBreakerMetrics } from '../services/metrics';
+import { register, httpRequestCounter, observeHttpRequestDuration, activeRequestsGauge, circuitBreakerState, updateCircuitBreakerMetrics } from '../services/metrics';
 
 describe('metrics service', () => {
   it('register has default metrics', async () => {
@@ -18,9 +18,17 @@ describe('metrics service', () => {
   });
 
   it('httpRequestDuration tracks latency buckets', async () => {
-    httpRequestDuration.observe({ method: 'GET', path: '/health', status: '200' }, 0.05);
+    observeHttpRequestDuration({ method: 'GET', path: '/health', status: '200' }, 0.05);
     const output = await register.metrics();
     expect(output).toContain('http_request_duration_seconds');
+  });
+
+  it('httpRequestDuration attaches a trace id exemplar in OpenMetrics output', async () => {
+    const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
+    observeHttpRequestDuration({ method: 'GET', path: '/exemplar', status: '200' }, 0.07, traceId);
+    expect(register.contentType).toContain('application/openmetrics-text');
+    const output = await register.metrics();
+    expect(output).toContain(`# {trace_id="${traceId}"} 0.07`);
   });
 
   it('activeRequestsGauge can be incremented and decremented', async () => {
@@ -42,7 +50,7 @@ describe('metrics service', () => {
     expect(output).toContain('circuit_breaker_state');
   });
 
-  it('register content type is text/plain compatible', () => {
-    expect(register.contentType).toContain('text/plain');
+  it('register serves OpenMetrics so exemplars are exported (#1255)', () => {
+    expect(register.contentType).toContain('application/openmetrics-text');
   });
 });

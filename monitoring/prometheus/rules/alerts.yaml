@@ -201,3 +201,28 @@ groups:
             The cache hit ratio has been below 50% for more than 15 minutes.
             Current ratio: {{ $value | humanizePercentage }}.
           runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/low-cache-hit.md"
+
+  # ──────────────────────────────────────────────────────────────
+  # Abuse (moved from infrastructure/observability/alerts.yml, #1256)
+  # ──────────────────────────────────────────────────────────────
+  - name: c-address-bridge.abuse
+    rules:
+      - alert: FundEndpointAbuse
+        expr: increase(funding_operations_total{job="c-address-bridge",status="failed"}[5m]) > 50
+        for: 2m
+        labels:
+          severity: warning
+          team: blockchain
+        annotations:
+          summary: Elevated failed funding operations
+          description: Failed funding operations spiked in the last 5 minutes.
+
+      - alert: RateLimitSpike
+        expr: increase(http_requests_total{job="c-address-bridge",status="429"}[5m]) > 100
+        for: 2m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: Rate limit rejections spiking
+          description: Clients are hitting rate limits frequently.

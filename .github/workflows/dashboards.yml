@@ -1,0 +1,28 @@
+name: Dashboards
+
+on:
+  pull_request:
+    paths:
+      - 'monitoring/**'
+      - 'infrastructure/observability/**'
+      - 'scripts/check-dashboard-uids.mjs'
+      - '.github/workflows/dashboards.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'monitoring/**'
+      - 'infrastructure/observability/**'
+
+permissions:
+  contents: read
+
+jobs:
+  unique-dashboards:
+    name: Dashboard uids are unique
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-dashboard-uids.mjs
