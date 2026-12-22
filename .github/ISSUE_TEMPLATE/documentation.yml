@@ -1,0 +1,65 @@
+name: Documentation issue
+description: Report missing, incorrect or unclear documentation.
+title: "docs: "
+labels: ["documentation", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Security issue?** Do not file it here — report it privately per [SECURITY.md](https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/SECURITY.md).
+
+  - type: input
+    id: location
+    attributes:
+      label: Where is the documentation?
+      description: File path, URL or section heading.
+      placeholder: docs/wallet-integration.md#soroban
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested fix
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Version, release tag or commit SHA the docs apply to.
+      placeholder: v1.4.0 / 3f2a1c9
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      description: Where did you read the documentation?
+      options:
+        - Local (docker compose)
+        - Local (npm run dev)
+        - Staging
+        - Production
+        - Other (describe below)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true

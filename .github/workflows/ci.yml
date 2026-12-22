@@ -46,6 +46,29 @@ jobs:
         working-directory: contracts/onboarding-bridge
         run: cargo build --target wasm32v1-none --release
 
+  commitlint:
+    name: Commit message lint
+    # PR titles must follow Conventional Commits (#1263). The same rules run
+    # locally via the commit-msg hook (.husky/commit-msg).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install commitlint
+        run: npm install --no-save @commitlint/cli@^19.5.0 @commitlint/config-conventional@^19.5.0
+
+      - name: Lint PR title
+        if: github.event_name == 'pull_request'
+        run: echo "${{ github.event.pull_request.title }}" | npx --no -- commitlint
+
+      - name: Lint commit messages
+        if: github.event_name == 'push'
+        run: npx --no -- commitlint --from "${{ github.event.before }}" --to "${{ github.sha }}" --verbose
+
   migration-lint:
     name: Migration lint
     # Expand/contract rules for api/src/migrations (#1195). Reads files only;

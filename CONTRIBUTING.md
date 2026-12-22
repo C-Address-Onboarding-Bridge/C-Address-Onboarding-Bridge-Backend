@@ -129,7 +129,19 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 
 ### Scopes
 
-Use the component the change is in: `api`, `sdk`, `contract`, `cex`, `offramp`, `ci`, `docs`.
+Use the component the change is in: `api`, `sdk`, `hooks`, `contract`, `cex`, `offramp`, `ci`, `docs`, `deps`, `release`.
+
+Scopes are enforced by [commitlint](https://commitlint.js.org/) (`commitlint.config.cjs`): the
+`api`, `sdk` and `hooks` scopes match the workspace package names, and the rest are repo-level
+areas. A scope is required.
+
+### Enforcement
+
+- **Locally**: the `commit-msg` hook (`.husky/commit-msg`) runs `commitlint` on every commit
+  message. It is installed by `npm install` via the `prepare` script.
+- **CI**: the `commitlint` job in `.github/workflows/ci.yml` lints the PR title on
+  `pull_request` events and the pushed commit range on `push` events, so a non-conforming PR
+  title fails the build.
 
 ### Rules
 

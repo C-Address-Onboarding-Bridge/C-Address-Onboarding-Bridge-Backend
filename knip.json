@@ -1,0 +1,55 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.mjs"],
+      "project": ["scripts/**/*.mjs"]
+    },
+    "api": {
+      "entry": [
+        "src/index.ts",
+        "src/jobs/worker.ts",
+        "scripts/*.ts",
+        "src/scripts/*.ts",
+        "src/migrations/*.ts",
+        "src/__tests__/**/*.test.ts",
+        "tests/**/*.test.ts"
+      ],
+      "project": ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
+    },
+    "sdk": {
+      "entry": [
+        "src/index.ts",
+        "scripts/*.mjs",
+        "tests/**/*.test.ts",
+        "tests/fixtures/**/*.ts"
+      ],
+      "project": ["src/**/*.ts", "scripts/**/*.mjs", "tests/**/*.ts"]
+    },
+    "hooks": {
+      "entry": ["src/index.ts", "src/**/*.test.ts", "src/**/*.test.tsx"],
+      "project": ["src/**/*.ts", "src/**/*.tsx"]
+    }
+  },
+  "ignore": [
+    "**/dist/**",
+    "**/coverage/**",
+    "**/node_modules/**",
+    "contracts/**",
+    "cex/**",
+    "docs/**",
+    "deployments/**"
+  ],
+  "ignoreDependencies": ["husky", "lint-staged"],
+  "ignoreBinaries": ["cargo", "stellar", "docker", "terraform", "tflint", "k6"],
+  "ignoreExportsUsedInFile": true,
+  "rules": {
+    "files": "warn",
+    "exports": "warn",
+    "types": "warn",
+    "dependencies": "warn",
+    "unlisted": "warn",
+    "binaries": "warn",
+    "unresolved": "warn"
+  }
+}
