@@ -22,3 +22,22 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ['localhost:9090']
+
+  # TLS certificate expiry via the blackbox exporter (#1254). Add every public
+  # HTTPS endpoint we serve; see docs/runbooks/cert-expiry.md.
+  - job_name: tls-expiry
+    metrics_path: /probe
+    params:
+      module: [tls_expiry]
+    scrape_interval: 5m
+    static_configs:
+      - targets:
+          - https://api.c-address-bridge.io/health
+          - https://cdn.c-address-bridge.io
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

@@ -1,6 +1,7 @@
 import { Queue, QueueOptions } from 'bullmq';
 import { config } from '../config';
 import { createProducerRedisConnection } from './connection';
+import { setQueueStatsSource, type QueueStatsSample } from '../services/metrics';
 
 export type JobName =
   | 'cache-warmup'
@@ -228,3 +229,28 @@ export async function getQueueWaitingCount(queueName: 'async-critical' | 'async-
   const queue = queueName === 'async-critical' ? queues.asyncCritical : queues.asyncPipeline;
   return queue.count();
 }
+
+/**
+ * Per-queue job counts and the age of the oldest waiting job, read on each
+ * Prometheus scrape (#1254, #1257). Only queues already created in this
+ * process are read, so scraping never opens new Redis connections.
+ */
+export async function collectQueueStats(): Promise<QueueStatsSample[]> {
+  if (!_queues) return [];
+  return Promise.all(
+    _queues.all.map(async (queue) => {
+      const counts = await queue.getJobCounts('waiting', 'active', 'failed', 'delayed');
+      const [oldest] = await queue.getWaiting(0, 0);
+      return {
+        queue: queue.name,
+        waiting: counts.waiting ?? 0,
+        active: counts.active ?? 0,
+        failed: counts.failed ?? 0,
+        delayed: counts.delayed ?? 0,
+        oldestWaitingTimestamp: oldest?.timestamp,
+      };
+    }),
+  );
+}
+
+setQueueStatsSource(collectQueueStats);

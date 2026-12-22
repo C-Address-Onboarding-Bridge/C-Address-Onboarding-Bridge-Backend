@@ -5,6 +5,13 @@ import { enqueueAudit } from './asyncPipeline';
 import { enqueueWebhookRetry, WEBHOOK_RETRY_DELAYS_MS } from '../jobs/queue';
 import { safeWebhookFetch } from './webhookSecurity';
 import {
+  setWebhookDlqSizeSource,
+  webhookDeliveriesTotal,
+  webhookDeliveryAttemptNumber,
+  webhookDeliveryAttemptsTotal,
+  webhookDeliveryDuration,
+} from './metrics';
+import {
   buildWebhookHeaders,
   computeWebhookSignature,
   toUnixSeconds,
@@ -171,6 +178,8 @@ export class WebhookDeliveryService {
   ) {
     this.store = store;
     this.deliveryLogLimit = deliveryLogLimit;
+    // Report the DLQ size on each scrape (#1254).
+    setWebhookDlqSizeSource(async () => (await this.store.listDLQEntries()).length);
   }
 
   register(params: {
@@ -303,6 +312,7 @@ export class WebhookDeliveryService {
 
     let timeout: NodeJS.Timeout | undefined;
     let dispatcher: Agent | undefined;
+    const startedAt = Date.now();
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), DELIVERY_TIMEOUT_MS);
@@ -334,7 +344,13 @@ export class WebhookDeliveryService {
 
     this.recordAttempt(attempt);
 
+    const result = attempt.error ? 'failure' : 'success';
+    webhookDeliveryAttemptsTotal.inc({ result });
+    webhookDeliveryDuration.observe({ result }, (Date.now() - startedAt) / 1000);
+
     if (!attempt.error) {
+      webhookDeliveriesTotal.inc({ event, outcome: 'delivered' });
+      webhookDeliveryAttemptNumber.observe({ outcome: 'delivered' }, attemptNumber + 1);
       logger.info(
         {
           registrationId: registration.id,
@@ -416,6 +432,7 @@ export class WebhookDeliveryService {
           },
           'scheduling webhook retry',
         );
+        webhookDeliveriesTotal.inc({ event, outcome: 'retry_scheduled' });
         return;
       } catch (err) {
         // Without a queue there is no retry; the DLQ is the only place left
@@ -431,6 +448,8 @@ export class WebhookDeliveryService {
       }
     }
 
+    webhookDeliveriesTotal.inc({ event, outcome: 'dead_lettered' });
+    webhookDeliveryAttemptNumber.observe({ outcome: 'dead_lettered' }, attemptNumber + 1);
     this.moveToDLQ(registration, event, data, webhookId);
   }
 

@@ -1,0 +1,35 @@
+name: Prometheus rules
+
+on:
+  pull_request:
+    paths:
+      - 'monitoring/prometheus/**'
+      - '.github/workflows/prometheus-rules.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'monitoring/prometheus/**'
+
+permissions:
+  contents: read
+
+jobs:
+  promtool:
+    name: promtool check and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check rule files
+        run: |
+          docker run --rm --entrypoint sh \
+            -v "$PWD/monitoring/prometheus:/p:ro" \
+            prom/prometheus:v2.54.1 \
+            -c 'promtool check rules /p/rules/*.yaml'
+
+      - name: Run rule unit tests
+        run: |
+          docker run --rm --entrypoint sh \
+            -v "$PWD/monitoring/prometheus:/p:ro" -w /p/tests \
+            prom/prometheus:v2.54.1 \
+            -c 'promtool test rules ./*.test.yaml'

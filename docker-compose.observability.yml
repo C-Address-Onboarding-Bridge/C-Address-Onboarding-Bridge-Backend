@@ -105,6 +105,14 @@ services:
       - jaeger
     restart: unless-stopped
 
+  # Probes public HTTPS endpoints for certificate expiry (#1254).
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    volumes:
+      - ./infrastructure/observability/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    command: ["--config.file=/etc/blackbox_exporter/config.yml"]
+    restart: unless-stopped
+
 volumes:
   prometheus_data:
   grafana_data:
