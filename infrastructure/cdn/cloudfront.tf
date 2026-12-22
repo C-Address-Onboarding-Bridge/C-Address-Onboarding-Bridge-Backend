@@ -5,6 +5,8 @@
 ##############################################################################
 
 terraform {
+  required_version = ">= 1.5.0"
+
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -211,13 +213,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
   }
 }
 
-# ─── WAF ACL (optional — attach if WAF module deployed) ─────────────────────
-
-# Uncomment and reference your WAF module output:
-# data "aws_wafv2_web_acl" "main" {
-#   name  = "${var.project_name}-waf-${var.environment}"
-#   scope = "CLOUDFRONT"
-# }
+# WAF web ACL: see waf.tf (#1244).
 
 # ─── CloudFront Distribution ────────────────────────────────────────────────
 
@@ -367,8 +363,8 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
-  # ── WAF (uncomment if deploying WAF) ─────────────────────────────
-  # web_acl_id = data.aws_wafv2_web_acl.main.arn
+  # ── WAF (#1244) ──────────────────────────────────────────────────
+  web_acl_id = var.waf_enabled ? aws_wafv2_web_acl.cdn[0].arn : null
 
   lifecycle {
     # Catch the mismatch at plan time rather than after a partial apply:
