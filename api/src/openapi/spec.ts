@@ -217,11 +217,43 @@ registry.registerPath({
   operationId: 'submitBatchFunding',
   summary: 'Submit a signed batch funding transaction',
   description:
-    'Submits a pre-signed transaction that funds up to 100 C-addresses. The recipients in the body are cross-checked against those decoded from signedXdr. Funding bodies may be up to 128 KB.',
+    'Submits a pre-signed transaction that funds up to 100 C-addresses. The recipients in the body are cross-checked against those decoded from signedXdr. Funding bodies may be up to 128 KB.\n\n' +
+    'With `?dryRun=true` the request goes through exactly the same validation (schema, XDR size and checks, recipient cross-check) and the transaction is then simulated instead of submitted: nothing is sent to the network, so the source account sequence number is not consumed, and no audit event, funding metric or idempotency record is written. A dry run answers 200 with the simulation result; a failing simulation is reported in the body, not as an error.',
   tags: ['Fund'],
   security: [{ ApiKeyAuth: ['fund:write'] }],
-  request: { body: { content: { 'application/json': { schema: BatchFundRequest } } } },
+  request: {
+    query: z.object({
+      dryRun: z
+        .enum(['true', 'false', '1', '0'])
+        .optional()
+        .openapi({ description: 'Validate and simulate without submitting (#1191). Any other value is a 400 invalid_dry_run.' }),
+    }),
+    body: { content: { 'application/json': { schema: BatchFundRequest } } },
+  },
   responses: {
+    200: {
+      description: 'Dry run (`?dryRun=true`): validated and simulated, nothing submitted',
+      content: {
+        'application/json': {
+          schema: z
+            .object({
+              dryRun: z.literal(true),
+              valid: z.literal(true),
+              recipientCount: z.number().int(),
+              recipients: z.array(z.object({ target: StellarAddress, amount: StroopsAmount, tokenAddress: z.string().optional() })),
+              signedXdrHash: z.string(),
+              simulation: z.object({
+                success: z.boolean(),
+                restoreRequired: z.boolean(),
+                minResourceFee: z.string().optional().openapi({ description: 'Resource fee the network would charge, in stroops' }),
+                latestLedger: z.number().int().optional(),
+                error: z.string().optional(),
+              }),
+            })
+            .openapi({ title: 'BatchFundDryRunResponse' }),
+        },
+      },
+    },
     201: {
       description: 'Batch transaction submitted',
       content: {
@@ -239,7 +271,7 @@ registry.registerPath({
         },
       },
     },
-    400: errorResponse('Invalid XDR (e.g. XDR_TOO_LARGE), xdr_decode_failed, recipient_mismatch or validation error'),
+    400: errorResponse('Invalid XDR (e.g. XDR_TOO_LARGE), xdr_decode_failed, recipient_mismatch, invalid_dry_run or validation error'),
     401: Unauthorized,
     413: errorResponse('Body exceeds the funding limit (XDR_TOO_LARGE)'),
   },

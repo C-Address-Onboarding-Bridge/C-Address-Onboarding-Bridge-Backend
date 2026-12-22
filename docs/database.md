@@ -331,17 +331,39 @@ Avoid adding indexes for every filter in isolation. Each write to `transactions`
 | `002` | `api_keys_schema` | `api/src/migrations/002_api_keys_schema.ts` | API key metadata and API key audit log. |
 | `003` | `analytics_schema` | `api/src/migrations/003_analytics_schema.ts` | Inbound webhook event storage and analytics metrics. |
 | `004` | `integrity_audit_log` | `api/src/migrations/004_integrity_audit_log.ts` | Hash-chained audit log entries and published checkpoints. |
-| `005` | `query_optimization_indexes` | `api/src/migrations/005_query_optimization_indexes.ts` | Composite and covering indexes for transaction, webhook and audit queries. |
-| `006` | `provider_orders` | `api/src/migrations/006_provider_orders.ts` | Provider order tracking. |
-| `007` | `audit_log_event_types` | `api/src/migrations/007_audit_log_event_types.ts` | Widens the audit log event-type check. |
-| `008` | `drop_redundant_indexes` | `api/src/migrations/008_drop_redundant_indexes.ts` | Drops indexes made redundant by 005. |
-| `009` | `transactions_api_key_id` | `api/src/migrations/009_transactions_api_key_id.ts` | Owning API key on transactions (`legacy` for older rows). |
-| `010` | `tenant_rls` | `api/src/migrations/010_tenant_rls.ts` | Row-level security policies for tenant isolation (see below). |
-| `011` | `monthly_partitions` | `api/src/migrations/011_monthly_partitions.ts` | Partitioned copies of `transactions` and `audit_log_entries`, kept in sync by triggers (see below). |
+| `005` | `query_optimization_indexes` | `api/src/migrations/005_query_optimization_indexes.ts` | Query-pattern indexes. |
+| `006` | `provider_orders` | `api/src/migrations/006_provider_orders.ts` | On-ramp provider order tracking. |
+| `007` | `audit_log_event_types` | `api/src/migrations/007_audit_log_event_types.ts` | Widens the audit `event_type` CHECK (#907). |
+| `008` | `drop_redundant_indexes` | `api/src/migrations/008_drop_redundant_indexes.ts` | Removes indexes covered by others. |
+| `009` | `transactions_api_key_id` | `api/src/migrations/009_transactions_api_key_id.ts` | Tenant column on transactions. |
+| `012` | `webhook_persistence` | `api/src/migrations/012_webhook_persistence.ts` | Columns the Postgres webhook repository uses. Was `007_webhook_persistence` (#1194). |
+| `013` | `audit_event_types` | `api/src/migrations/013_audit_event_types.ts` | Audit `event_type` CHECK with every `AuditEventType`, incl. `server_start`. Was `005_audit_event_types` (#1194). |
+| `014` | `transaction_archive` | `api/src/migrations/014_transaction_archive.ts` | Cold-storage manifest and lookup index (#1201). |
 
-`api/src/migrations/registry.ts` is the list `npm run migrate` applies. Add new
-migrations there. `005_audit_event_types.ts` and `007_webhook_persistence.ts`
-share a prefix with registered files and are not in the list; #1194 tracks that.
+`010` and `011` are reserved for an open PR (tenant RLS, monthly partitions).
+
+### Duplicate versions 005 and 007 (#1194)
+
+`005` and `007` each had two migration files. Applied state is keyed by version, so only one
+of each pair could ever be recorded, and `scripts/migrate.ts` registered only
+`005_query_optimization_indexes` and `007_audit_log_event_types`. The other two never ran on
+a database built with `npm run migrate`, so the webhook repository's `api_key_id` and
+`webhook_url` columns and the `server_start` audit type were missing.
+
+They are now `012_webhook_persistence` and `013_audit_event_types`, and every statement in
+them is idempotent. Upgrading an existing database:
+
+- **Built by `npm run migrate` (the usual case):** `005` and `007` keep their meaning, and
+  the next migrate applies `012` and `013`. Nothing else changes.
+- **One that recorded an orphan under its old version** (`schema_migrations` has `005` as
+  `audit_event_types` or `007` as `webhook_persistence`): the runner moves that row to `013`
+  or `012` before it decides what to run, so the migration that owns `005`/`007` then runs.
+- **Any other name mismatch** for a registered version: the runner stops with an error
+  naming the version, rather than skipping a migration it would wrongly believe applied.
+
+`MigrationRunner.register()` now refuses a duplicate version, and
+`migrations/__tests__/runner.test.ts` asserts that file prefixes are unique, that each file's
+`version` matches its prefix, and that `scripts/migrate.ts` registers every file.
 
 ## Migration Management
 
@@ -508,7 +530,7 @@ Recommended baseline retention:
 
 | Data | Retention | Rationale |
 | --- | --- | --- |
-| `transactions` | 7 years or business/legal requirement | Financial/audit traceability. |
+| `transactions` | 1 year in Postgres (`TRANSACTION_RETENTION_DAYS`), then in cold storage for 7 years or the business/legal requirement; see [transaction-archive.md](transaction-archive.md) | Financial/audit traceability. |
 | `api_keys` | Keep active and revoked metadata for 1 year after revocation | Security investigation and access history. |
 | `api_key_audit_log` | 1 year hot storage, archive up to 7 years if required | Security audit and anomaly analysis. |
 | `webhook_delivery_log` | 90 days hot storage | Operational debugging. |

@@ -1,12 +1,19 @@
-// migration-lint: allow-file index-not-concurrent: shipped before the linter (#1195); every deployed database already has these indexes, so CREATE INDEX IF NOT EXISTS is a no-op there.
-import type { PoolClient } from 'pg';
 import { Migration, runDDLOnClient } from './runner';
 
-export const migration007: Migration = {
-  version: '007',
+/**
+ * Migration 012: columns the Postgres webhook repository reads and writes.
+ *
+ * Was `007_webhook_persistence`, which shared its version with
+ * `007_audit_log_event_types` and was never registered in scripts/migrate.ts,
+ * so databases built by `npm run migrate` never got these columns (#1194).
+ * Every statement is IF NOT EXISTS, so it is safe on a database that got them
+ * some other way.
+ */
+export const migration012: Migration = {
+  version: '012',
   name: 'webhook_persistence',
 
-  async up(client: PoolClient) {
+  async up(client) {
     await runDDLOnClient(`
       ALTER TABLE webhook_registrations
         ADD COLUMN IF NOT EXISTS api_key_id TEXT,
@@ -23,7 +30,7 @@ export const migration007: Migration = {
     `, client);
   },
 
-  async down(client: PoolClient) {
+  async down(client) {
     await runDDLOnClient(`
       ALTER TABLE webhook_dlq DROP COLUMN IF EXISTS attempts;
       ALTER TABLE webhook_delivery_log DROP COLUMN IF EXISTS webhook_url;
