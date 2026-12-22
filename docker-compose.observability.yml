@@ -22,7 +22,6 @@ services:
       - "9090:9090"
     volumes:
       - ./infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./infrastructure/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
       - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus_data:/prometheus
     secrets:
@@ -30,6 +29,8 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=30d
+      # Keep exemplars (trace ids on latency histograms, #1255).
+      - --enable-feature=exemplar-storage
       - --web.enable-lifecycle
     depends_on:
       - alertmanager
@@ -58,7 +59,6 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
       - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards-monitoring:ro
     depends_on:
       - prometheus

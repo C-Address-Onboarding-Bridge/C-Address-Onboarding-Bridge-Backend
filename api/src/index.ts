@@ -49,7 +49,7 @@ import { gracefulShutdown, registerSignalHandlers } from './shutdown';
 import { closePool, getPool } from './services/db';
 import { isRedisEnabled, getCacheMetrics } from './services/cache';
 import { getHealthStatus } from './services/health';
-import { activeRequestsGauge, httpRequestCounter, httpRequestDuration } from './services/metrics';
+import { activeRequestsGauge, currentSampledTraceId, httpRequestCounter, observeHttpRequestDuration } from './services/metrics';
 import { closeWebSocketServer } from './services/websocket';
 import { createApiServer } from './services/httpServer';
 import { integrityAuditLog } from './services/auditLog';
@@ -117,13 +117,14 @@ app.use(ipRateLimitMiddleware);
 // Prometheus instrumentation middleware
 app.use((req, res, next) => {
   const start = Date.now();
+  const traceId = currentSampledTraceId();
   activeRequestsGauge.inc();
   res.on('finish', () => {
     activeRequestsGauge.dec();
     const route = req.route?.path ?? req.path;
     const labels = { method: req.method, path: route, status: String(res.statusCode) };
     httpRequestCounter.inc(labels);
-    httpRequestDuration.observe(labels, (Date.now() - start) / 1000);
+    observeHttpRequestDuration(labels, (Date.now() - start) / 1000, traceId);
     updateCircuitBreakerMetrics(circuitBreakers);
   });
   next();

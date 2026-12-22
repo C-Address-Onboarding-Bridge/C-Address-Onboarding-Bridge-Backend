@@ -6,6 +6,12 @@ datasources:
     access: proxy
     url: http://prometheus:9090
     isDefault: true
+    jsonData:
+      # Exemplars on http_request_duration_seconds carry a trace_id label;
+      # Grafana turns it into a link to that trace in Jaeger (#1255).
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: jaeger
 
   - name: Loki
     type: loki
@@ -14,5 +20,6 @@ datasources:
 
   - name: Jaeger
     type: jaeger
+    uid: jaeger
     access: proxy
     url: http://jaeger:16686
