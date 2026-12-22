@@ -2,15 +2,16 @@ name: 'Setup Node.js environment'
 description: 'Checks out Node version, restores npm cache, and runs npm ci'
 inputs:
   node-version:
-    description: 'Node.js version to install'
+    description: 'Node.js version to install. Empty (the default) reads .nvmrc, so every workflow uses the same LTS (#1249).'
     required: false
-    default: '20'
+    default: ''
 runs:
   using: 'composite'
   steps:
     - uses: actions/setup-node@v4
       with:
         node-version: ${{ inputs.node-version }}
+        node-version-file: ${{ inputs.node-version == '' && '.nvmrc' || '' }}
         cache: 'npm'
         cache-dependency-path: package-lock.json
     - name: Install dependencies

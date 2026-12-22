@@ -464,7 +464,7 @@ Memo format for tracking: `bridge:{exchange_name}:{c_address_suffix}`
 ### Prerequisites
 
 - Rust 1.96+ ([install](https://rustup.rs))
-- Node.js 20+ ([install](https://nodejs.org))
+- Node.js 22 LTS ([install](https://nodejs.org))
 - npm 9+
 
 ### Setup
