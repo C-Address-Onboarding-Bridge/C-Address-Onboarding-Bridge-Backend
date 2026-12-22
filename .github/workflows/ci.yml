@@ -406,12 +406,14 @@ jobs:
           path: deployments/deployment-testnet.json
           retention-days: 90
 
-sdk-readme-snippets:
-    name: Type-check SDK README snippets
+sdk-typedoc:
+    name: Generate SDK API docs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - run: npm ci
-      - run: node sdk/scripts/check-readme-snippets.mjs
+      - run: npm --prefix sdk run docs
+      - uses: actions/upload-artifact@v4
+        with: { name: sdk-api-docs, path: sdk/docs/api }
