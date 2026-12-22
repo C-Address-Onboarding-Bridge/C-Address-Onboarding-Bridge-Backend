@@ -68,4 +68,4 @@ export {
   type MessageCatalog,
 } from './i18n/index.js';
 
-export { resolveIdempotencyKey } from './idempotency.js';
+export { verifyWebhookSignature, signWebhookForTest, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER } from './webhooks.js';
