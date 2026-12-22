@@ -14,9 +14,10 @@ Thanks for your interest in contributing! This guide covers everything you need 
 6. [Testing Expectations](#testing-expectations)
 7. [Documentation Requirements](#documentation-requirements)
 8. [Opening a Pull Request](#opening-a-pull-request)
-9. [Code Review Process](#code-review-process)
-10. [Review Checklist](#review-checklist)
-11. [Escalation Path](#escalation-path)
+9. [Code Owners](#code-owners)
+10. [Code Review Process](#code-review-process)
+11. [Review Checklist](#review-checklist)
+12. [Escalation Path](#escalation-path)
 
 ---
 
@@ -341,6 +342,20 @@ pub fn fund_c_address(...) -> i128 { ... }
 | Extra-large | > 1000 | Requires pre-discussion; likely needs splitting |
 
 ---
+
+## Code Owners
+
+[`.github/CODEOWNERS`](.github/CODEOWNERS) assigns an owner to every top-level
+directory, so GitHub requests the right reviewer automatically.
+
+- Every path has an owner; `*` is the fallback.
+- Security-sensitive paths require maintainer review: `.github/` (workflows and
+  CODEOWNERS itself), `infrastructure/`, `api/src/middleware/` (auth, rate
+  limits), `api/src/secrets/`, the Dockerfiles and compose files, and the root
+  `package.json` / `package-lock.json`.
+- The rule is enforced when branch protection on `main` has **Require review
+  from Code Owners** enabled.
+- Adding a top-level directory? Add it to CODEOWNERS in the same PR.
 
 ## Code Review Process
 

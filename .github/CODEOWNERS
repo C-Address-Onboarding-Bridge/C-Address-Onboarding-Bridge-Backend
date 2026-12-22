@@ -1,0 +1,35 @@
+# Code owners (#1261). GitHub requests a review from these owners on every
+# pull request touching the path. With "Require review from Code Owners"
+# enabled in branch protection, their approval is required to merge.
+# Later lines take precedence over earlier ones.
+# See CONTRIBUTING.md, "Code owners".
+
+# Default: everything not matched below
+*                       @CHEF-SAVY
+
+# Application code
+/api/                   @CHEF-SAVY
+/sdk/                   @CHEF-SAVY
+/hooks/                 @CHEF-SAVY
+/cex/                   @CHEF-SAVY
+/offramp/               @CHEF-SAVY
+/contracts/             @CHEF-SAVY
+/examples/              @CHEF-SAVY
+/scripts/               @CHEF-SAVY
+/docs/                  @CHEF-SAVY
+/reports/               @CHEF-SAVY
+/deployments/           @CHEF-SAVY
+/monitoring/            @CHEF-SAVY
+
+# Security-sensitive: maintainer review always required
+/api/src/middleware/    @CHEF-SAVY
+/api/src/secrets/       @CHEF-SAVY
+/infrastructure/        @CHEF-SAVY
+/.github/               @CHEF-SAVY
+/.github/workflows/     @CHEF-SAVY
+/.github/CODEOWNERS     @CHEF-SAVY
+/Dockerfile*            @CHEF-SAVY
+/docker-compose*.yml    @CHEF-SAVY
+/package.json           @CHEF-SAVY
+/package-lock.json      @CHEF-SAVY
+/SECURITY.md            @CHEF-SAVY
