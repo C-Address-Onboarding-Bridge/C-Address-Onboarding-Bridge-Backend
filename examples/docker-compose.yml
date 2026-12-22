@@ -40,7 +40,11 @@ services:
       BRIDGE_BASE_URL: http://mock:3099
 
   java:
-    build: ./java
+    # Repository root as context so the Dockerfile can also copy the Java SDK
+    # artifact from sdk/java (#1220).
+    build:
+      context: ..
+      dockerfile: examples/java/Dockerfile
     depends_on:
       mock:
         condition: service_healthy

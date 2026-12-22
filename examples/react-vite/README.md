@@ -29,3 +29,7 @@ server, so the browser never hits CORS. Ctrl-C stops both processes.
 The app is linted (`npm run lint`: strict `tsc --noEmit` plus ESLint) and built
 (`npm run build`) on every change under `examples/`, `sdk/src/`, or `hooks/src/`
 by the `React (Vite) Example` job in `.github/workflows/examples.yml`.
+
+## TanStack Query variant
+
+Apps that already run TanStack Query can drive the same SDK data through the optional adapter subpath `@c-address-bridge/react-hooks/query` instead of the hooks. The cache keys it uses are documented in [`hooks/README.md`](../../hooks/README.md#tanstack-query-adapter), along with a runnable `useQuery`/`useInfiniteQuery` example (#1226).
