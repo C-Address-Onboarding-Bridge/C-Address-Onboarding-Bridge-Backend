@@ -1,0 +1,89 @@
+# k6 smoke test against a compose-started API (#1252).
+# PRs: ~1 minute of load, the whole job under 5 minutes. Nightly: 10 minutes
+# at higher concurrency. Breached thresholds fail the job; the k6 summary and
+# API logs are uploaded either way.
+name: k6
+
+on:
+  pull_request:
+    paths:
+      - 'api/**'
+      - 'Dockerfile'
+      - 'docker-compose.yml'
+      - 'package-lock.json'
+      - '.github/workflows/k6.yml'
+  schedule:
+    - cron: '30 2 * * *' # nightly, 02:30 UTC
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: 'Load profile'
+        type: choice
+        options: [pr, nightly]
+        default: pr
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k6-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: k6 ${{ github.event_name == 'schedule' && 'nightly' || inputs.profile || 'pr' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ github.event_name == 'schedule' && 25 || 8 }}
+    env:
+      K6_PROFILE: ${{ github.event_name == 'schedule' && 'nightly' || inputs.profile || 'pr' }}
+      API_KEYS: k6-smoke-key
+      API_KEY: k6-smoke-key
+      NODE_ENV: production
+      COMPOSE: docker compose -f docker-compose.yml
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Only the services the smoke needs: no Soroban quickstart, so the run
+      # stays inside the 5-minute PR budget.
+      - name: Start API, Postgres and Redis
+        run: |
+          $COMPOSE build api
+          $COMPOSE up -d postgres redis api
+
+      - name: Wait for the API
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsS http://localhost:3001/health/live > /dev/null; then echo "API is up"; exit 0; fi
+            sleep 2
+          done
+          echo "API did not become live in 120s"
+          $COMPOSE logs api | tail -n 100
+          exit 1
+
+      - uses: grafana/setup-k6-action@v1
+
+      - name: Run k6 (${{ env.K6_PROFILE }})
+        uses: grafana/run-k6-action@v1
+        with:
+          path: api/tests/smoke.k6.js
+
+      - name: Collect API logs
+        if: always()
+        run: $COMPOSE logs api > api.log 2>&1 || true
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-${{ env.K6_PROFILE }}-${{ github.run_id }}
+          path: |
+            k6-summary.json
+            api.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Stop stack
+        if: always()
+        run: $COMPOSE down -v

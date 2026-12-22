@@ -108,3 +108,34 @@ k6 prints a summary at the end of the run. Look for:
 
 A run is considered passing when all three thresholds above are met (shown as `✓` in the
 summary). A failed threshold exits with a non-zero code, which fails the CI job.
+
+---
+
+## Smoke test in CI (`smoke.k6.js`)
+
+`.github/workflows/k6.yml` runs [`api/tests/smoke.k6.js`](../api/tests/smoke.k6.js)
+against an API started with `docker compose` (API, Postgres and Redis only),
+so regressions show up on the PR rather than by hand (#1252). The smoke hits
+endpoints that do not need a live Soroban RPC: `/health/live`, `/health` and
+`/api/openapi.json`.
+
+| Trigger | Profile | Load | Budget |
+| --- | --- | --- | --- |
+| PR touching `api/`, `Dockerfile`, compose or the lockfile | `pr` | 5 VUs for ~50 s | job under 5 min |
+| Nightly, 02:30 UTC | `nightly` | 25 VUs for 10 min | 25 min |
+| Manual (`workflow_dispatch`) | choose | | |
+
+Thresholds (any breach fails the job): fewer than 1% failed requests, more
+than 99% of checks passing, p95 under 100 ms for `/health/live` and under
+500 ms for `/health` and the OpenAPI document. The run uploads
+`k6-summary.json` and the API container log as an artifact named
+`k6-<profile>-<run id>` (kept 14 days).
+
+Run it locally against a running API:
+
+```sh
+k6 run api/tests/smoke.k6.js
+K6_PROFILE=nightly API_BASE_URL=http://localhost:3001 k6 run api/tests/smoke.k6.js
+```
+
+`performance.k6.js` (above) remains the full load test, including `/quote`.

@@ -1,0 +1,25 @@
+# Dead man's switch (#1253).
+#
+# Watchdog fires all the time, on purpose. Alertmanager forwards it every
+# minute to an external heartbeat service (see docs/runbooks/watchdog.md).
+# If the heartbeat stops arriving, Prometheus, Alertmanager or the path
+# between them is down, and the heartbeat service pages instead. Silence is
+# no longer mistaken for health.
+#
+# Kept in its own file: Prometheus loads every rules/*.yaml, so this rule is
+# active in whichever rule set the stack uses.
+groups:
+  - name: c-address-bridge.meta
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+          team: platform
+        annotations:
+          summary: "Alerting pipeline heartbeat (always firing)"
+          description: >
+            This alert is always firing to prove Prometheus and Alertmanager
+            are working end to end. It is routed only to the heartbeat
+            receiver. If it stops, the heartbeat service raises the alarm.
+          runbook_url: "https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/docs/runbooks/watchdog.md"

@@ -27,6 +27,18 @@ route:
   repeat_interval: 4h
 
   routes:
+    # ── Dead man's switch (#1253) ────────────────────────────
+    # Watchdog always fires. Send it only to the heartbeat receiver, every
+    # minute, and stop: it must never reach Slack, email or PagerDuty.
+    - matchers:
+        - alertname = "Watchdog"
+      receiver: heartbeat
+      group_by: ["alertname"]
+      group_wait: 0s
+      group_interval: 1m
+      repeat_interval: 1m
+      continue: false
+
     # ── Blockchain / Soroban team ─────────────────────────────
     # Must come before the severity routes: those end with
     # `continue: false`, which would otherwise stop evaluation before
@@ -107,6 +119,14 @@ inhibit_rules:
 # Receivers
 # ──────────────────────────────────────────────────────────────
 receivers:
+  # Heartbeat for the Watchdog dead man's switch. The URL (for example a
+  # healthchecks.io ping URL or a PagerDuty/Opsgenie heartbeat endpoint) is
+  # read from a mounted file; see docs/runbooks/watchdog.md.
+  - name: "heartbeat"
+    webhook_configs:
+      - url_file: "/etc/alertmanager/secrets/heartbeat_url"
+        send_resolved: false
+
   - name: "default-slack"
     slack_configs:
       - channel: "#alerts-info"
