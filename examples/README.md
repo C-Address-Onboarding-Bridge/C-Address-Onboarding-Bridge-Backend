@@ -97,3 +97,7 @@ The `examples` workflow in `.github/workflows/examples.yml` compiles and runs ev
 ## TypeScript SDK
 
 For JavaScript/TypeScript projects, use the official [`@c-address-bridge/sdk`](../sdk) package. These multi-language examples mirror its REST surface for wallets and dApps built in other ecosystems.
+
+## Go module (#1217)
+
+`examples/go` is a versioned Go module (`github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/examples/go`). Tag releases as `examples/go/vX.Y.Z`. It covers quote, fund prepare and status and is tested by the `go-example` CI job.
