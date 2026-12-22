@@ -8,6 +8,7 @@ import {
   type TransactionQueryParams,
 } from '../services/transactions';
 import { buildCacheKey, CACHE_TTL, CACHE_VERSION, getOrCompute, cacheDelPattern } from '../services/cache';
+import crypto from 'crypto';
 
 export const transactionsRouter = Router();
 
@@ -25,6 +26,7 @@ const querySchema = z.object({
   offset: z.coerce.number().int().min(0).optional(),
   cursor: z.string().optional(),
   format: z.enum(['json', 'csv']).optional(),
+  fields: z.string().optional(),
 });
 
 transactionsRouter.get('/', requireScopes('transactions:read'), async (req: Request, res: Response) => {
@@ -33,7 +35,7 @@ transactionsRouter.get('/', requireScopes('transactions:read'), async (req: Requ
     res.status(400).json({ error: 'invalid_query', details: parsed.error.issues });
     return;
   }
-  const { status, fromDate, toDate, minAmount, maxAmount, limit, offset, cursor, format: rawFormat } = parsed.data;
+  const { status, fromDate, toDate, minAmount, maxAmount, limit, offset, cursor, format: rawFormat, fields: rawFields } = parsed.data;
   const format = rawFormat ?? 'json';
 
   // Scope results to the caller's own transactions unless they hold the
@@ -91,9 +93,20 @@ transactionsRouter.get('/', requireScopes('transactions:read'), async (req: Requ
     },
   );
 
+  let body: unknown = result;
+  if (rawFields) {
+    const fields = rawFields.split(',').map((field) => field.trim()).filter(Boolean);
+    const allowed = new Set(['id', 'status', 'hash', 'sourceAsset', 'amount', 'fee', 'createdAt', 'updatedAt', 'error']);
+    const unknown = fields.filter((field) => !allowed.has(field));
+    if (unknown.length) { res.status(400).json({ error: 'invalid_fields', fields: unknown }); return; }
+    body = { ...result, data: result.data.map((item) => Object.fromEntries(fields.map((field) => [field, (item as Record<string, unknown>)[field]]).filter(([, value]) => value !== undefined))) };
+  }
+  const etag = `"${crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex')}"`;
+  res.setHeader('ETag', etag);
+  if (req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
   res.setHeader('X-Cache', res.getHeader('X-Cache') ?? 'MISS');
-  res.json(result);
-});
+  res.json(body);
+}));
 
 /**
  * Invalidate all transaction list cache entries.
