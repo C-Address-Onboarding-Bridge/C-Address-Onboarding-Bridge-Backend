@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { stubFetchWithFixtures } from './test-utils';
 import { adapterStatusHandlers, adapterWithdrawalHandlers } from './adapters';
+import { defaultCexHandlers } from './withdrawal-router';
 import type { CexConfig, WithdrawalRequest } from './withdrawal-router';
 
 const config: CexConfig = {
@@ -104,5 +105,83 @@ describe('bybit adapter (recorded fixtures)', () => {
     const status = await adapterStatusHandlers.bybit('bridge-abc', config);
 
     expect(status).toBeNull();
+  });
+});
+
+describe('binance adapter (recorded fixtures)', () => {
+  it('returns pending with a tx hash on success', async () => {
+    const { requests } = stubFetchWithFixtures([{ exchange: 'binance', name: 'withdrawal.success' }]);
+
+    const result = await defaultCexHandlers.binance(request, config);
+
+    expect(result.success).toBe(true);
+    expect(result.status).toBe('pending');
+    expect(result.withdrawalId).toContain('bin-bnb-withdraw-7f8a9b0c');
+    expect(result.txHash).toBe('a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890');
+    expect(result.clientOrderId).toMatch(/^bridge-/);
+    // Confirm the idempotency key was sent on the wire.
+    const url = requests[0]?.url ?? '';
+    expect(url).toContain('withdrawOrderId=bridge-');
+  });
+
+  it('reports a definitive failure when Binance rejects the withdrawal', async () => {
+    stubFetchWithFixtures([{ exchange: 'binance', name: 'withdrawal.rejected' }]);
+
+    const result = await defaultCexHandlers.binance(request, config);
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe('failed');
+  });
+});
+
+describe('coinbase adapter (recorded fixtures)', () => {
+  it('returns pending with an order id on success', async () => {
+    stubFetchWithFixtures([{ exchange: 'coinbase', name: 'withdrawal.success' }]);
+
+    const result = await defaultCexHandlers.coinbase(request, config);
+
+    expect(result.success).toBe(true);
+    expect(result.status).toBe('pending');
+    expect(result.withdrawalId).toContain('cb-cb-withdraw-3d4e5f6a');
+    expect(result.clientOrderId).toMatch(/^bridge-/);
+  });
+
+  it('reports a definitive failure when Coinbase rejects the withdrawal', async () => {
+    stubFetchWithFixtures([{ exchange: 'coinbase', name: 'withdrawal.rejected' }]);
+
+    const result = await defaultCexHandlers.coinbase(request, config);
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe('failed');
+  });
+});
+
+describe('kraken adapter (recorded fixtures)', () => {
+  it('returns pending with a refid on success', async () => {
+    const krakenConfig: CexConfig = {
+      ...config,
+      withdrawKey: 'my-stellar-key',
+    };
+    stubFetchWithFixtures([{ exchange: 'kraken', name: 'withdrawal.success' }]);
+
+    const result = await defaultCexHandlers.kraken(request, krakenConfig);
+
+    expect(result.success).toBe(true);
+    expect(result.status).toBe('pending');
+    expect(result.withdrawalId).toBe('kr-ref-1a2b3c4d5e6f');
+  });
+
+  it('reports a definitive failure when Kraken rejects the withdrawal', async () => {
+    const krakenConfig: CexConfig = {
+      ...config,
+      withdrawKey: 'my-stellar-key',
+    };
+    stubFetchWithFixtures([{ exchange: 'kraken', name: 'withdrawal.rejected' }]);
+
+    const result = await defaultCexHandlers.kraken(request, krakenConfig);
+
+    expect(result.success).toBe(false);
+    expect(result.status).toBe('failed');
+    expect(result.error).toContain('EFunding:Below minimum');
   });
 });

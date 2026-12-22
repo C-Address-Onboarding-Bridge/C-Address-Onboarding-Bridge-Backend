@@ -1,0 +1,12 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/withdrawals/crypto"
+  },
+  "body": {
+    "id": "cb-withdraw-3d4e5f6a",
+    "data": {
+      "id": "cb-withdraw-3d4e5f6a"
+    }
+  }
+}
