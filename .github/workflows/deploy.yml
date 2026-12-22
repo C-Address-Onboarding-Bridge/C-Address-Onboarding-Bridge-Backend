@@ -33,6 +33,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write # keyless cosign signing via GitHub OIDC (#1250)
     outputs:
       # Immutable references only (#1099). steps.meta.outputs.version is the
       # highest-priority tag, which is the mutable branch tag (`main`), so
@@ -78,11 +79,55 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # Keyless signature (#1250): the certificate binds the image digest to
+      # this repository and workflow through GitHub OIDC. No signing keys exist.
+      - uses: sigstore/cosign-installer@v3
+
+      - name: Sign image
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/${GITHUB_REPOSITORY,,}@${DIGEST}"
+
+  # ── Verify the signature before any environment pulls the image ───────────
+  verify-signature:
+    name: Verify image signature
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: sigstore/cosign-installer@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Fails (and blocks every deploy job) unless the digest carries a
+      # signature issued to this repository's deploy workflow. An unsigned
+      # image, or one signed by any other identity, never deploys.
+      # A promote with an explicit image_tag deploys that image, so verify it
+      # rather than this run's build.
+      - name: cosign verify
+        env:
+          DIGEST: ${{ needs.build.outputs.image_digest }}
+          PROMOTE_TAG: ${{ github.event.inputs.image_tag }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [ -n "$PROMOTE_TAG" ]; then ref="${image}:${PROMOTE_TAG}"; else ref="${image}@${DIGEST}"; fi
+          cosign verify "$ref" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/deploy\.yml@" \
+            > /dev/null
+          echo "signature verified for $ref"
+
   # ── Dev: auto-deploy on every push to main (single target, fast iteration) ──
   deploy-dev:
     name: Deploy → dev
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, verify-signature]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: dev
@@ -139,7 +184,7 @@ jobs:
   deploy-staging:
     name: Deploy → staging
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, verify-signature]
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'staging'
     environment:
       name: staging
@@ -204,7 +249,7 @@ jobs:
   deploy-production:
     name: Deploy → production
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, verify-signature]
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'
     environment:
       name: production          # GitHub Environment — configure 2 required reviewers here
