@@ -54,6 +54,9 @@ import { closeWebSocketServer } from './services/websocket';
 import { createApiServer } from './services/httpServer';
 import { integrityAuditLog } from './services/auditLog';
 import { cacheMetricsRouter } from './routes/cacheMetrics';
+import { requestTimeoutMiddleware } from './middleware/requestTimeout';
+import { screeningMiddleware } from './services/screening';
+import { limitsRouter } from './routes/limits';
 
 export { logger } from './logger';
 
@@ -196,6 +199,7 @@ app.use('/api', requestSigningMiddleware);
 // Issue #862: Enforce X-Origin-Verify header from CloudFront
 app.use('/api', originVerifyMiddleware);
 app.use('/api/v1', contentTypeEnforcement);
+app.use('/api/v1', requestTimeoutMiddleware);
 
 // #660: Removed misleading deprecation endpoint — v1 and v2 are identical until one diverges
 
@@ -207,20 +211,23 @@ app.use('/api', docsRouter);
 app.use('/api/v1/quote', rbacAuth, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
 app.use('/api/telemetry', telemetryRateLimit, telemetryRouter);
 app.use('/api/v2/quote', rbacAuth, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
-app.use('/api/v1/fund', rbacAuth, requireScopes('fund:write'), tierRateLimitMiddleware, fundingRouter);
+app.use('/api/v1/fund', rbacAuth, requireScopes('fund:write'), tierRateLimitMiddleware, screeningMiddleware, fundingRouter);
 app.use('/api/v2/fund', rbacAuth, requireScopes('fund:write'), tierRateLimitMiddleware, fundingRouter);
 app.use('/api/v1/status', rbacAuth, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
 app.use('/api/v2/status', rbacAuth, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
 app.use('/api/v1/offramp', rbacAuth, requireScopes('offramp:write'), tierRateLimitMiddleware, offrampRouter);
 app.use('/api/v2/offramp', rbacAuth, requireScopes('offramp:write'), tierRateLimitMiddleware, offrampRouter);
-app.use('/api/v1/cex', rbacAuth, requireScopes('cex:read'), tierRateLimitMiddleware, cexRouter);
+app.use('/api/v1/cex', rbacAuth, requireScopes('cex:read'), tierRateLimitMiddleware, screeningMiddleware, cexRouter);
 app.use('/api/v2/cex', rbacAuth, requireScopes('cex:read'), tierRateLimitMiddleware, cexRouter);
 app.use('/api/v1/token', rbacAuth, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
+app.use('/api/v1', rbacAuth, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
 app.use('/api/v2/token', rbacAuth, requireScopes('token:read'), tierRateLimitMiddleware, tokenRouter);
 app.use('/api/v1/transactions', rbacAuth, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
 app.use('/api/v2/transactions', rbacAuth, requireScopes('transactions:read'), tierRateLimitMiddleware, transactionsRouter);
 app.use('/api/v1/admin', rbacAuth, requireScopes('admin:write'), adminRouter);
 app.use('/api/v1/api-keys', rbacAuth, apiKeysRouter);
+app.use('/api/v1/keys', rbacAuth, apiKeysRouter);
+app.use('/api/v1/limits', rbacAuth, limitsRouter);
 app.use('/api/v1/webhooks', rbacAuth, webhookAdminRouter);
 app.use('/api/webhook/moonpay', moonpayWebhookRouter);
 app.use('/api/webhook/transak', transakWebhookRouter);
