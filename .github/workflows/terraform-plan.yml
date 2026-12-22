@@ -1,0 +1,145 @@
+# Post a redacted `terraform plan` summary on pull requests that change
+# infrastructure (#1246).
+#
+# - Read-only credentials: assumes a plan-only IAM role through OIDC and runs
+#   with -lock=false, so it can neither change resources nor hold the lock.
+# - No secrets in the comment: only resource addresses and planned actions
+#   are posted, never attribute values (which can contain passwords).
+# - Skipped for forks: their PRs get no OIDC token or secrets, and running a
+#   fork's Terraform with our credentials would be unsafe anyway.
+#
+# Setup: docs/infrastructure-linting.md#terraform-plan-on-pull-requests
+name: Terraform plan
+
+on:
+  pull_request:
+    paths:
+      - 'infrastructure/**'
+      - '.github/workflows/terraform-plan.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan (${{ matrix.environment }})
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write       # OIDC for the read-only role
+      pull-requests: write  # post the summary comment
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
+    environment: terraform-plan-${{ matrix.environment }}
+    env:
+      ROLE_ARN: ${{ secrets.AWS_TERRAFORM_PLAN_ROLE_ARN }}
+      TF_IN_AUTOMATION: 'true'
+      TF_VAR_environment: ${{ matrix.environment }}
+      TF_VAR_db_username: ${{ secrets.TF_VAR_DB_USERNAME }}
+      TF_VAR_db_password: ${{ secrets.TF_VAR_DB_PASSWORD }}
+      TF_VAR_redis_auth_token: ${{ secrets.TF_VAR_REDIS_AUTH_TOKEN }}
+      TF_VAR_redis_subnet_group_name: ${{ vars.TF_VAR_REDIS_SUBNET_GROUP_NAME }}
+      TF_VAR_redis_security_group_id: ${{ vars.TF_VAR_REDIS_SECURITY_GROUP_ID }}
+      TF_VAR_db_security_group_id: ${{ vars.TF_VAR_DB_SECURITY_GROUP_ID }}
+      TF_VAR_db_subnet_group_name: ${{ vars.TF_VAR_DB_SUBNET_GROUP_NAME }}
+      TF_VAR_cdn_api_origin_domain: ${{ secrets.TF_VAR_CDN_API_ORIGIN_DOMAIN }}
+      TF_VAR_cdn_origin_verify_secret: ${{ secrets.TF_VAR_CDN_ORIGIN_VERIFY_SECRET }}
+    defaults:
+      run:
+        working-directory: infrastructure
+    steps:
+      - name: Skip when not configured
+        id: gate
+        working-directory: .
+        run: |
+          if [ -z "$ROLE_ARN" ]; then
+            echo "::notice::AWS_TERRAFORM_PLAN_ROLE_ARN is not set for terraform-plan-${{ matrix.environment }}; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          role-to-assume: ${{ env.ROLE_ARN }}
+          role-session-name: terraform-plan-pr-${{ github.event.pull_request.number }}
+          aws-region: us-east-1
+
+      - uses: hashicorp/setup-terraform@v3
+        if: steps.gate.outputs.run == 'true'
+        with:
+          terraform_wrapper: false
+
+      - name: terraform init
+        if: steps.gate.outputs.run == 'true'
+        run: terraform init -input=false -backend-config=env/${{ matrix.environment }}.backend.hcl
+
+      - name: terraform plan
+        id: plan
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          set +e
+          terraform plan -input=false -lock=false -no-color -detailed-exitcode -out=pr.tfplan > /dev/null 2> "$RUNNER_TEMP/plan.err"
+          code=$?
+          set -e
+          echo "exitcode=$code" >> "$GITHUB_OUTPUT"
+          {
+            if [ "$code" = 1 ]; then
+              echo "Plan **failed**. See the [workflow run]($RUN_URL) for details."
+            elif [ "$code" = 0 ]; then
+              echo "No changes."
+            else
+              # Counts and addresses only. Attribute values never leave the runner.
+              terraform show -json pr.tfplan | jq -r '
+                [.resource_changes[] | select(.change.actions != ["no-op"])] as $c
+                | "**\($c | map(select(.change.actions == ["create"])) | length) to add, "
+                  + "\($c | map(select(.change.actions == ["update"])) | length) to change, "
+                  + "\($c | map(select(.change.actions | index("delete"))) | length) to destroy or replace.**\n",
+                  ($c[] | "- `\(.address)`: \(.change.actions | join(" → "))")'
+            fi
+          } > "$RUNNER_TEMP/summary.md"
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+      - name: Comment on the pull request
+        if: steps.gate.outputs.run == 'true' && always() && steps.plan.outputs.exitcode != ''
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ENVIRONMENT: ${{ matrix.environment }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          marker="<!-- terraform-plan:$ENVIRONMENT -->"
+          {
+            echo "$marker"
+            echo "### Terraform plan: \`$ENVIRONMENT\` (${SHA:0:7})"
+            echo
+            cat "$RUNNER_TEMP/summary.md"
+            echo
+            echo "<sub>Addresses and actions only; values are redacted. Read-only role, no state lock.</sub>"
+          } > "$RUNNER_TEMP/comment.md"
+          # Update this environment's previous comment instead of adding another.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+          fi
+
+      - name: Fail on plan error
+        if: steps.plan.outputs.exitcode == '1'
+        run: exit 1

@@ -1,6 +1,9 @@
 {
   "name": "c-address-onboarding-bridge",
   "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
   "private": true,
   "description": "Backend for the C-Address Onboarding Bridge protocol - route funds to Soroban smart accounts",
   "workspaces": [

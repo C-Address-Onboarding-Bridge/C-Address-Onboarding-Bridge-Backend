@@ -63,3 +63,39 @@ variable "alarm_sns_topic_arn" {
   type        = string
   default     = ""
 }
+
+# ─── WAF (#1244) ──────────────────────────────────────────────────────────────
+
+variable "waf_enabled" {
+  description = "Create the WAFv2 web ACL and attach it to the distribution"
+  type        = bool
+  default     = true
+}
+
+variable "waf_mode" {
+  description = "\"count\" only records matches (rollout); \"block\" enforces the rules. Set per environment."
+  type        = string
+  default     = "count"
+
+  validation {
+    condition     = contains(["count", "block"], var.waf_mode)
+    error_message = "waf_mode must be \"count\" or \"block\"."
+  }
+}
+
+variable "waf_rate_limit" {
+  description = "Requests per IP per 5 minutes before the rate rule matches"
+  type        = number
+  default     = 2000
+
+  validation {
+    condition     = var.waf_rate_limit >= 100
+    error_message = "waf_rate_limit must be at least 100 (the AWS minimum)."
+  }
+}
+
+variable "waf_log_retention_days" {
+  description = "CloudWatch retention for WAF logs"
+  type        = number
+  default     = 30
+}

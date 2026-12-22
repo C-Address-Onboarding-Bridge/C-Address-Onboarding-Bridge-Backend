@@ -1,0 +1,11 @@
+# Accepted infrastructure risks for the Terraform security scan (#1245).
+# CI fails on any HIGH or CRITICAL finding not listed here. Every entry needs
+# a reason, an owner and a review date; remove it once fixed.
+# Format: one check ID per line; `exp:` sets an expiry after which the
+# finding fails CI again.
+
+# S3 encryption should use customer-managed KMS keys.
+# cdn_assets holds only public API docs and SDK browser builds served through
+# CloudFront, so SSE-S3 (AWS-managed keys) is sufficient and avoids KMS cost
+# and CloudFront OAC KMS grants. Owner: platform. Review: 2027-06-30.
+AVD-AWS-0132 exp:2027-06-30

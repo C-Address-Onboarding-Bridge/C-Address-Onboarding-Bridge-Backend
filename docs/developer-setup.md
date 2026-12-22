@@ -23,7 +23,7 @@ The bootstrap script handles everything: dependencies, `.env`, Docker stack, mig
 
 | Tool | Version | Install |
 |------|---------|---------|
-| Node.js | 20+ | https://nodejs.org |
+| Node.js | 22 LTS (see `.nvmrc`) | https://nodejs.org |
 | npm | 9+ | Bundled with Node |
 | Docker + Compose v2 | latest | https://docs.docker.com/get-docker/ |
 | Rust + `cargo` | 1.96+ | https://rustup.rs *(contract dev only)* |
@@ -31,9 +31,17 @@ The bootstrap script handles everything: dependencies, `.env`, Docker stack, mig
 Verify:
 
 ```bash
-node --version   # v20+
+node --version   # v22.x  (nvm use reads .nvmrc)
 docker compose version  # v2+
 ```
+
+**Node version policy (#1249).** Node 20 reached end of life, so the project
+runs on Node 22 LTS everywhere: `.nvmrc`, the `engines` field in
+`package.json`, both Dockerfiles (`node:22-alpine`) and every workflow (the
+`setup-node-env` action and `fuzz.yml` read `.nvmrc`). To move to the next
+LTS, change `.nvmrc`, `engines` and the two `FROM` lines together. Dependabot's
+`docker` entry watches the `Dockerfile` base image for patch and minor
+updates; a new major (LTS) version is a deliberate change made as above.
 
 ---
 
