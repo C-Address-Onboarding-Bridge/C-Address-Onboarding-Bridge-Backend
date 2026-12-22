@@ -17,6 +17,7 @@
     "test": "npm run test --workspaces",
     "test:e2e": "npm run test:e2e --workspace api",
     "lint": "npm run lint --workspaces",
+    "knip": "knip --reporter json --output reports/knip.json --no-exit-code",
     "audit:dependencies": "mkdir -p reports && npm audit --omit=dev --json > reports/dependency-audit.json; node scripts/dependency-vulnerability-monitor.mjs reports/dependency-audit.json",
     "secrets:scan": "node scripts/secrets.mjs scan --staged",
     "secrets:encrypt": "node scripts/secrets.mjs encrypt",
@@ -33,6 +34,7 @@
     "@commitlint/cli": "^19.5.0",
     "@commitlint/config-conventional": "^19.5.0",
     "husky": "^9.1.7",
+    "knip": "^5.66.2",
     "lint-staged": "^15.2.10"
   },
   "lint-staged": {
