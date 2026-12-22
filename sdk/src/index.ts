@@ -68,4 +68,4 @@ export {
   type MessageCatalog,
 } from './i18n/index.js';
 
-export { verifyWebhookSignature, signWebhookForTest, WEBHOOK_SIGNATURE_HEADER, WEBHOOK_TIMESTAMP_HEADER } from './webhooks.js';
+export { redactForLog, redactingLogger, DEFAULT_SENSITIVE_FIELDS } from './redaction.js';
