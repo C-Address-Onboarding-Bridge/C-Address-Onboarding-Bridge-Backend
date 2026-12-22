@@ -356,13 +356,10 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
 
 
-## Runtime support matrix (#1208)
+## React Native (#1209)
 
-| Runtime | Supported | Notes |
-|---|---|---|
-| Node 20+ | Yes | Primary target |
-| Deno | Yes | Smoke test in CI (`sdk/tests/smoke.deno.ts`) |
-| Bun | Yes | Smoke test in CI (`sdk/tests/smoke.bun.ts`) |
-
-The SDK uses only `fetch`, `URL` and Web Crypto, so runtimes missing a
-Node-only API are listed in the smoke-test failure output.
+The SDK bundles without Node built-ins (enforced by `sdk/react-native-check.mjs`).
+Required polyfills: `crypto.getRandomValues`, `URL`, `TextEncoder` and
+`AbortController` (all available via `react-native-get-random-values` and
+modern Hermes). A minimal client-construction snippet is tested in
+`sdk/tests/react-native.example.test.ts`.

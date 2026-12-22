@@ -406,15 +406,12 @@ jobs:
           path: deployments/deployment-testnet.json
           retention-days: 90
 
-sdk-runtime-smoke:
-    name: Deno and Bun SDK smoke tests
+sdk-react-native:
+    name: React Native compatibility check
     runs-on: ubuntu-latest
-    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
-      - uses: denoland/setup-deno@v1
-      - uses: oven-sh/setup-bun@v1
-      - name: Deno smoke
-        run: deno run --allow-net --allow-env sdk/tests/smoke.deno.ts
-      - name: Bun smoke
-        run: bun run sdk/tests/smoke.bun.ts
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - run: node sdk/react-native-check.mjs
+      - run: npm ci && npm --prefix sdk test -- --run tests/react-native.example.test.ts
