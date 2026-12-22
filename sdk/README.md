@@ -355,6 +355,6 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`.
 
-## Changelog (#1210)
+## README snippet checks (#1212)
 
-See [CHANGELOG.md](./CHANGELOG.md), generated from `sdk`-scoped conventional commits on each release; breaking changes are called out explicitly.
+TypeScript fences in this README are type-checked in CI. Add `// sdk-no-check` as the first line of an illustrative snippet to opt out.
