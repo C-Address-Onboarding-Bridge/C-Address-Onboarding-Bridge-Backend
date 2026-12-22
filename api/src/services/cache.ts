@@ -9,6 +9,7 @@
  */
 
 import Redis from 'ioredis';
+import { timed } from '../observability/serverTiming';
 import { config } from '../config';
 import {
   cacheHitCounter,
@@ -144,7 +145,7 @@ export async function cacheGet(key: string): Promise<string | null> {
   startMetricsSampler();
 
   try {
-    const value = await redis.get(key);
+    const value = await timed('cache', () => redis.get(key));
     if (value === null) {
       recordMiss();
       return null;
@@ -241,7 +242,7 @@ export async function swrGet<T>(key: string): Promise<{ value: T; stale: boolean
   startMetricsSampler();
 
   try {
-    const raw = await redis.get(key);
+    const raw = await timed('cache', () => redis.get(key));
     if (raw === null) {
       recordMiss();
       return null;

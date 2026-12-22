@@ -6,6 +6,7 @@ import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic
 import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-base';
 import { IORedisInstrumentation } from '@opentelemetry/instrumentation-ioredis';
 import { config } from './config';
+import { buildMetricReader } from './observability/otelMetrics';
 
 const enabled = process.env.OTEL_ENABLED !== 'false';
 const sampleRatio = parseFloat(process.env.OTEL_TRACE_SAMPLE_RATIO || '0.1');
@@ -25,6 +26,12 @@ export function initTracing(): void {
       'deployment.environment': config.logging.environment,
     }),
     traceExporter: exporter,
+    // #1188: metrics go to the same collector (OTLP /v1/metrics). Undefined
+    // when OTEL_METRICS_ENABLED=false.
+    metricReaders: (() => {
+      const reader = buildMetricReader();
+      return reader ? [reader] : undefined;
+    })(),
     sampler: new ParentBasedSampler({
       root: new TraceIdRatioBasedSampler(sampleRatio),
     }),

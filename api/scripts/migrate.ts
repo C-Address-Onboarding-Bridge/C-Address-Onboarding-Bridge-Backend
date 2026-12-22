@@ -16,9 +16,9 @@ import { migration006 } from '../src/migrations/006_provider_orders';
 import { migration007 } from '../src/migrations/007_audit_log_event_types';
 import { migration008 } from '../src/migrations/008_drop_redundant_indexes';
 import { migration009 } from '../src/migrations/009_transactions_api_key_id';
-import { migration012 } from '../src/migrations/012_webhook_persistence';
-import { migration013 } from '../src/migrations/013_audit_event_types';
-import { migration014 } from '../src/migrations/014_transaction_archive';
+// 010-014 are taken by open PRs (#1307, #1309).
+import { migration015 } from '../src/migrations/015_event_outbox';
+import { migration016 } from '../src/migrations/016_tenant_data_exports';
 
 migrationRunner
   .register(migration001)
@@ -30,11 +30,8 @@ migrationRunner
   .register(migration007)
   .register(migration008)
   .register(migration009)
-  // 010 and 011 are taken by an open PR (#1307); 012/013 are the renumbered
-  // duplicates of 007 and 005 (#1194).
-  .register(migration012)
-  .register(migration013)
-  .register(migration014);
+  .register(migration015)
+  .register(migration016);
 
 const [command = 'migrate', arg] = process.argv.slice(2);
 

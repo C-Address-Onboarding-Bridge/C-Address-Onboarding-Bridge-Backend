@@ -6,6 +6,10 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { config } from './config';
 import { logger } from './logger';
+import { createServerTimingMiddleware } from './observability/serverTiming';
+import { recordHttpRequest } from './observability/otelMetrics';
+import { createWebhookOutboxRelay } from './outbox/webhookRelay';
+import { createExportsRouter, createTenantExportWorker } from './routes/exports';
 
 // Last-resort safety net: Express 4 does not forward a rejected promise from
 // an async handler to error middleware, so an unguarded async route can
@@ -93,6 +97,19 @@ if (webhookPool) {
   setWebhookDeliveryService(new WebhookDeliveryService(new WebhookDeliveryRepository(webhookPool)));
 }
 
+// Transactional outbox relay (#1187): delivers events committed with state
+// changes. Safe to run on every replica (FOR UPDATE SKIP LOCKED + leases).
+const outboxRelay = webhookPool ? createWebhookOutboxRelay(webhookPool) : null;
+// Per-tenant data export (#1185). Requests, completions, downloads, failures and
+// expiries go to the integrity audit log (as admin_operation, an existing type).
+const exportAudit = (event: string, payload: Record<string, unknown>, actor: string): void => {
+  void Promise.resolve(integrityAuditLog.append('admin_operation', { event, ...payload }, actor)).catch((err: unknown) =>
+    logger.error({ event, err: err instanceof Error ? err.message : err }, 'export audit append failed'),
+  );
+};
+// The export builder is safe on every replica (SKIP LOCKED + leases).
+const exportWorker = webhookPool ? createTenantExportWorker(webhookPool, exportAudit) : null;
+
 if (config.apiKeys.length > 0) {
   seedLegacyKeys(config.apiKeys);
 }
@@ -114,6 +131,8 @@ app.set('logger', logger);
 // IP rate limits, IP bans and webhook failure tracking all key off the proxy.
 app.set('trust proxy', config.trustProxy);
 
+// Server-Timing (#1192): first, so `handler` covers the whole request. Off in production by default.
+app.use(createServerTimingMiddleware());
 app.use(helmet());
 app.use(
   cors({
@@ -152,7 +171,9 @@ app.use((req, res, next) => {
     const route = req.route?.path ?? req.path;
     const labels = { method: req.method, path: route, status: String(res.statusCode) };
     httpRequestCounter.inc(labels);
-    observeHttpRequestDuration(labels, (Date.now() - start) / 1000, traceId);
+    httpRequestDuration.observe(labels, (Date.now() - start) / 1000);
+    // Same measurement, same labels, as OpenTelemetry metrics (#1188). No-op when OTel is off.
+    recordHttpRequest(labels, (Date.now() - start) / 1000);
     updateCircuitBreakerMetrics(circuitBreakers);
   });
   next();
@@ -245,6 +266,8 @@ app.use('/api/telemetry', telemetryRateLimit, telemetryRouter);
 app.use('/api/v2/quote', rbacAuth, requireScopes('quote:read'), tierRateLimitMiddleware, quoteRouter);
 app.use('/api/v1/fund', rbacAuth, requireScopes('fund:write'), tierRateLimitMiddleware, screeningMiddleware, fundingRouter);
 app.use('/api/v2/fund', rbacAuth, requireScopes('fund:write'), tierRateLimitMiddleware, fundingRouter);
+// Per-tenant data export (#1185): a tenant's own data only, behind its API key.
+app.use('/api/v1/exports', rbacAuth, requireScopes('transactions:read'), createExportsRouter({ audit: exportAudit }));
 app.use('/api/v1/status', rbacAuth, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
 app.use('/api/v2/status', rbacAuth, requireScopes('status:read'), tierRateLimitMiddleware, statusRouter);
 app.use('/api/v1/offramp', rbacAuth, requireScopes('offramp:write'), tierRateLimitMiddleware, offrampRouter);
@@ -291,6 +314,8 @@ if (require.main === module) {
   integrityAuditLog.initialize().then(() => {
     server.listen(port, () => {
       logger.info(`API listening on port ${port}`);
+      outboxRelay?.start();
+      exportWorker?.start();
       integrityAuditLog.append('admin_operation', { event: 'server_start', port }, 'system');
     });
   }).catch((err) => {
@@ -301,6 +326,8 @@ if (require.main === module) {
   gracefulShutdown.attach(server, logger);
   registerSignalHandlers(async () => {
     await closeWebSocketServer(wss);
+    await outboxRelay?.stop();
+    await exportWorker?.stop();
     await closePool();
     await shutdownTracing();
     await errorReporter.flush(2000);

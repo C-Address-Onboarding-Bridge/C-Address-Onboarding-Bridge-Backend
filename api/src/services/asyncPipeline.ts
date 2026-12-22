@@ -16,6 +16,7 @@
  */
 
 import { config } from '../config';
+import { recordQueueDepth } from '../observability/otelMetrics';
 import {
   enqueueAuditLog,
   enqueueAnalytics,
@@ -58,6 +59,7 @@ async function refreshBackpressure(): Promise<void> {
     const depth = await getQueueWaitingCount('async-pipeline');
     _backpressured = depth > config.asyncPipeline.backpressureThreshold;
     asyncPipelineQueueDepth.set({ queue: 'async-pipeline' }, depth);
+    recordQueueDepth('async-pipeline', depth);
   } catch {
     // Redis temporarily unavailable - keep the previous backpressure state.
   }
@@ -108,7 +110,11 @@ async function flushAnalyticsBuffer(): Promise<void> {
   try {
     await enqueueAnalytics({ batch });
     asyncPipelineEnqueueCounter.inc({ queue: 'async-pipeline', job: 'async-analytics' });
-    asyncPipelineQueueDepth.set({ queue: 'async-pipeline' }, await getQueueWaitingCount('async-pipeline').catch(() => 0));
+    {
+      const depth = await getQueueWaitingCount('async-pipeline').catch(() => 0);
+      asyncPipelineQueueDepth.set({ queue: 'async-pipeline' }, depth);
+      recordQueueDepth('async-pipeline', depth);
+    }
   } catch {
     // If Redis is down the batch is lost - acceptable for best-effort analytics.
   }

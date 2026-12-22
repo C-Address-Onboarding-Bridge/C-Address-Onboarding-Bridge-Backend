@@ -331,39 +331,8 @@ Avoid adding indexes for every filter in isolation. Each write to `transactions`
 | `002` | `api_keys_schema` | `api/src/migrations/002_api_keys_schema.ts` | API key metadata and API key audit log. |
 | `003` | `analytics_schema` | `api/src/migrations/003_analytics_schema.ts` | Inbound webhook event storage and analytics metrics. |
 | `004` | `integrity_audit_log` | `api/src/migrations/004_integrity_audit_log.ts` | Hash-chained audit log entries and published checkpoints. |
-| `005` | `query_optimization_indexes` | `api/src/migrations/005_query_optimization_indexes.ts` | Query-pattern indexes. |
-| `006` | `provider_orders` | `api/src/migrations/006_provider_orders.ts` | On-ramp provider order tracking. |
-| `007` | `audit_log_event_types` | `api/src/migrations/007_audit_log_event_types.ts` | Widens the audit `event_type` CHECK (#907). |
-| `008` | `drop_redundant_indexes` | `api/src/migrations/008_drop_redundant_indexes.ts` | Removes indexes covered by others. |
-| `009` | `transactions_api_key_id` | `api/src/migrations/009_transactions_api_key_id.ts` | Tenant column on transactions. |
-| `012` | `webhook_persistence` | `api/src/migrations/012_webhook_persistence.ts` | Columns the Postgres webhook repository uses. Was `007_webhook_persistence` (#1194). |
-| `013` | `audit_event_types` | `api/src/migrations/013_audit_event_types.ts` | Audit `event_type` CHECK with every `AuditEventType`, incl. `server_start`. Was `005_audit_event_types` (#1194). |
-| `014` | `transaction_archive` | `api/src/migrations/014_transaction_archive.ts` | Cold-storage manifest and lookup index (#1201). |
-
-`010` and `011` are reserved for an open PR (tenant RLS, monthly partitions).
-
-### Duplicate versions 005 and 007 (#1194)
-
-`005` and `007` each had two migration files. Applied state is keyed by version, so only one
-of each pair could ever be recorded, and `scripts/migrate.ts` registered only
-`005_query_optimization_indexes` and `007_audit_log_event_types`. The other two never ran on
-a database built with `npm run migrate`, so the webhook repository's `api_key_id` and
-`webhook_url` columns and the `server_start` audit type were missing.
-
-They are now `012_webhook_persistence` and `013_audit_event_types`, and every statement in
-them is idempotent. Upgrading an existing database:
-
-- **Built by `npm run migrate` (the usual case):** `005` and `007` keep their meaning, and
-  the next migrate applies `012` and `013`. Nothing else changes.
-- **One that recorded an orphan under its old version** (`schema_migrations` has `005` as
-  `audit_event_types` or `007` as `webhook_persistence`): the runner moves that row to `013`
-  or `012` before it decides what to run, so the migration that owns `005`/`007` then runs.
-- **Any other name mismatch** for a registered version: the runner stops with an error
-  naming the version, rather than skipping a migration it would wrongly believe applied.
-
-`MigrationRunner.register()` now refuses a duplicate version, and
-`migrations/__tests__/runner.test.ts` asserts that file prefixes are unique, that each file's
-`version` matches its prefix, and that `scripts/migrate.ts` registers every file.
+| `015` | `event_outbox` | `api/src/migrations/015_event_outbox.ts` | Transactional outbox (#1187); see [event-outbox.md](event-outbox.md). |
+| `016` | `tenant_data_exports` | `api/src/migrations/016_tenant_data_exports.ts` | Per-tenant export jobs and files (#1185); see [tenant-data-export.md](tenant-data-export.md). |
 
 ## Migration Management
 
