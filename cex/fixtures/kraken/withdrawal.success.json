@@ -1,0 +1,12 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/0/private/Withdraw"
+  },
+  "body": {
+    "error": [],
+    "result": {
+      "refid": "kr-ref-1a2b3c4d5e6f"
+    }
+  }
+}
