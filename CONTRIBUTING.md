@@ -62,6 +62,7 @@ Issues tagged [`good first issue`](https://github.com/C-Address-Onboarding-Bridg
 ### Documentation
 - Add JSDoc comments to all public SDK methods
 - Write a wallet integration guide
+- [Add a new CEX exchange adapter](docs/cex-adapter-guide.md)
 
 ---
 
@@ -294,6 +295,7 @@ cargo test -- --include-ignored
 | New database migration | `api/src/migrations/` + migration listed in `docs/database.md` |
 | Architecture decision | New ADR in `docs/adr/` using `docs/adr/template.md` |
 | Security change | `docs/security/threat-model.md` review, `SECURITY.md` known issues if applicable |
+| New CEX adapter | [`docs/cex-adapter-guide.md`](docs/cex-adapter-guide.md), `cex/README.md`, `.env.example` |
 
 ### JSDoc / Rust doc comments
 

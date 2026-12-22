@@ -108,12 +108,6 @@ variable "vpc_id" {
   default     = ""
 }
 
-variable "vpc_cidr" {
-  description = "VPC CIDR the ALB may reach targets in"
-  type        = string
-  default     = "10.0.0.0/16"
-}
-
 variable "public_subnet_ids" {
   description = "Public subnets (two or more AZs) for the load balancer"
   type        = list(string)
