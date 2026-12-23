@@ -35,7 +35,7 @@
     "@opentelemetry/sdk-metrics": "^2.8.0",
     "@opentelemetry/sdk-node": "^0.219.0",
     "@opentelemetry/semantic-conventions": "^1.41.1",
-    "@stellar/stellar-sdk": "^12.1.0",
+    "@stellar/stellar-sdk": "^17.5.0",
     "bullmq": "^5.79.1",
     "compression": "^1.8.1",
     "cors": "^2.8.5",
