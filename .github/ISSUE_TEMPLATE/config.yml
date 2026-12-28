@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Security vulnerability — report privately"
+    url: https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/security/advisories/new
+    about: "Do NOT open a public issue for security vulnerabilities. Report them privately — see SECURITY.md for the full policy and response SLA."
+  - name: "Security policy (SECURITY.md)"
+    url: https://github.com/C-Address-Onboarding-Bridge/C-Address-Onboarding-Bridge-Backend/blob/main/SECURITY.md
+    about: "Read our security policy, reporting channels and response timelines before disclosing anything."
