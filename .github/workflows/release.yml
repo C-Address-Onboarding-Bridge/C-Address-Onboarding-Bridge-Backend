@@ -60,7 +60,7 @@ jobs:
 
       - name: Attest image provenance
         id: attest
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-name: ${{ steps.name.outputs.image }}
           subject-digest: ${{ steps.push.outputs.digest }}
@@ -98,7 +98,7 @@ jobs:
 
       - name: Attest SDK provenance
         id: attest
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist-release/*.tgz
 
