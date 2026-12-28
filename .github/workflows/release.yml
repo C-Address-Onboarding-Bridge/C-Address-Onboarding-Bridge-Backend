@@ -125,7 +125,7 @@ jobs:
       - name: Image reference
         run: echo "${{ needs.image.outputs.image }}@${{ needs.image.outputs.digest }}" > release/image-ref.txt
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           files: release/*
