@@ -1,5 +1,9 @@
-package com.caddressbridge;
+package com.caddressbridge.sdk;
 
+/**
+ * Raised for every non-2xx response from the bridge API. The message is the
+ * API's own {@code error} field when the body is JSON, otherwise the raw body.
+ */
 public final class BridgeException extends Exception {
     private final int statusCode;
 

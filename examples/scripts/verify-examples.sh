@@ -34,6 +34,9 @@ fi
 
 # ── Integration smoke tests ──────────────────────────────────────────────────
 
+echo "==> Java (install extracted SDK artifact #1220)"
+(cd "$ROOT/../sdk/java" && mvn -q -B -DskipTests install)
+
 echo "==> Python (integration)"
 (cd "$ROOT/python" && python3 main.py)
 
@@ -69,5 +72,8 @@ echo "==> Go (unit tests)"
 
 echo "==> Java (unit tests)"
 (cd "$ROOT/java" && mvn -q test)
+
+echo "==> Java SDK (unit tests #1220)"
+(cd "$ROOT/../sdk/java" && mvn -q -B test)
 
 echo "All multi-language examples and unit tests passed."

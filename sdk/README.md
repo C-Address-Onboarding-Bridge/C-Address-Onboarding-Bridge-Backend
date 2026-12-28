@@ -384,3 +384,7 @@ expect(req.searchParams['sourceAsset']).toBe('USDC');
 | `fixtures.tokenMetadata(overrides?)` | `TokenMetadata` |
 
 Pre-built constants: `MOCK_C_ADDRESS`, `MOCK_G_ADDRESS`, `MOCK_TOKEN_ADDRESS`, `MOCK_TX_HASH`, `MOCK_QUOTE_PARAMS`, `MOCK_FUND_PARAMS`, `MOCK_NATIVE_TOKEN`, `MOCK_SAC_TOKEN`, `MOCK_TOKEN_METADATA`, `MOCK_TRANSACTION_FILTERS`.
+
+## Java library (#1220)
+
+JVM integrators get the same surface as a Maven artifact: [`sdk/java`](java/) publishes `com.caddressbridge:c-address-bridge-sdk`, extracted from the former `examples/java` client. It ships HMAC request-signing helpers (`Signing`, mirroring `buildSigningHeaders()` above), transaction-envelope hashing, exponential-backoff `RetryPolicy` defaults, and typed `BridgeException` error mapping — all covered by unit tests that run on LTS Java 21 in CI ([workflow](../.github/workflows/java-sdk.yml)). See [java/README.md](java/README.md).

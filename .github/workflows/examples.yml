@@ -62,7 +62,11 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+
+      - name: Install the Java SDK artifact into the local repository (#1220)
+        run: mvn -B -DskipTests install
+        working-directory: sdk/java
 
       - name: Install Python type-check tooling
         run: pip install mypy

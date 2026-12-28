@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { BridgeClientConfig, TransactionStatus } from '@c-address-bridge/sdk';
 import { useCAddressBridge } from './useCAddressBridge.js';
 
 export interface UseTransactionStatusOptions {
   /** When false, the status is not fetched. Defaults to true. */
   enabled?: boolean;
+  /**
+   * Opt-in Suspense mode (#1223). When true, the hook throws the in-flight
+   * request promise while loading (suspending the component) and throws the
+   * fetch error so it reaches an error boundary. Off by default, so the
+   * non-Suspense `data`/`error`/`loading` contract is unchanged.
+   */
   /**
    * When set, polls at this interval (ms) until the status is `success` or
    * `failed`. Failed requests are retried with exponential backoff (capped at
@@ -30,11 +36,14 @@ export function useTransactionStatus(
   txHash: string | undefined,
   options: UseTransactionStatusOptions = {},
 ): UseTransactionStatusResult {
-  const { enabled = true, pollIntervalMs } = options;
+  const { enabled = true, pollIntervalMs, suspense = false } = options;
   const client = useCAddressBridge(config);
   const [data, setData] = useState<TransactionStatus | undefined>(undefined);
   const [error, setError] = useState<Error | undefined>(undefined);
   const [loading, setLoading] = useState(false);
+
+  // In Suspense mode the component render throws this promise until it settles.
+  const suspensePromiseRef = useRef<Promise<TransactionStatus> | undefined>(undefined);
 
   // Drop the previous transaction's status/error as soon as txHash changes.
   const [dataTxHash, setDataTxHash] = useState(txHash);
@@ -46,6 +55,7 @@ export function useTransactionStatus(
 
   useEffect(() => {
     if (!enabled || !txHash) {
+      suspensePromiseRef.current = undefined;
       setLoading(false);
       return;
     }
@@ -56,8 +66,9 @@ export function useTransactionStatus(
 
     const fetchStatus = () => {
       setLoading(true);
-      client
-        .getStatus(txHash)
+      const request = client.getStatus(txHash);
+      suspensePromiseRef.current = request;
+      request
         .then((result) => {
           if (cancelled) return;
           consecutiveErrors = 0;
@@ -88,6 +99,11 @@ export function useTransactionStatus(
       if (timer) clearTimeout(timer);
     };
   }, [client, txHash, enabled, pollIntervalMs]);
+
+  if (suspense) {
+    if (error) throw error;
+    if (!data && loading && suspensePromiseRef.current) throw suspensePromiseRef.current;
+  }
 
   return { data, error, loading };
 }

@@ -1,7 +1,7 @@
 package com.caddressbridge.example;
 
-import com.caddressbridge.BridgeClient;
-import com.caddressbridge.BridgeException;
+import com.caddressbridge.sdk.BridgeClient;
+import com.caddressbridge.sdk.BridgeException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;

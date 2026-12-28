@@ -1,0 +1,32 @@
+name: Java SDK
+
+on:
+  push:
+    paths:
+      - 'sdk/java/**'
+      - '.github/workflows/java-sdk.yml'
+  pull_request:
+    paths:
+      - 'sdk/java/**'
+      - '.github/workflows/java-sdk.yml'
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Maven tests (LTS Java 21)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/java
+    steps:
+      - uses: actions/checkout@v4
+
+      # Issue #1220: the artifact builds and its tests run on the current LTS.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Run SDK tests
+        run: mvn -B test

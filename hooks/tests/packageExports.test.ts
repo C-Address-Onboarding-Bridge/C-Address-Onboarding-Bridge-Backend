@@ -8,6 +8,7 @@ const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8
 // (#683). Full resolution is checked in CI with @arethetypeswrong/cli.
 describe('package exports', () => {
   const root = pkg.exports['.'];
+  const query = pkg.exports['./query'];
 
   it.each(['import', 'require'])('gives %s consumers their own types entry, listed first', (condition) => {
     const entry = root[condition];
@@ -19,5 +20,13 @@ describe('package exports', () => {
   it('points ESM consumers at the ESM declarations', () => {
     expect(root.import.types).toBe('./dist/esm/index.d.ts');
     expect(root.require.types).toBe('./dist/index.d.ts');
+  });
+
+  it('exposes the optional TanStack Query adapter as a ./query subpath (#1226)', () => {
+    expect(typeof query).toBe('object');
+    expect(query.import.types).toBe('./dist/esm/query.d.ts');
+    expect(query.require.types).toBe('./dist/query.d.ts');
+    expect(pkg.peerDependencies['@tanstack/react-query']).toBeDefined();
+    expect(pkg.peerDependenciesMeta['@tanstack/react-query'].optional).toBe(true);
   });
 });
