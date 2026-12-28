@@ -1,0 +1,10 @@
+{
+  "http": {
+    "status": 200,
+    "url_suffix": "/0/private/Withdraw"
+  },
+  "body": {
+    "error": ["EFunding:Below minimum"],
+    "result": {}
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "http": {
+    "status": 400,
+    "url_suffix": "/withdrawals/crypto"
+  },
+  "body": {
+    "message": "Invalid request: Withdrawal amount is below the minimum.",
+    "preview_money": null
+  }
+}

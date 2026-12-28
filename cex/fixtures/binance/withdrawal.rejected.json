@@ -1,0 +1,10 @@
+{
+  "http": {
+    "status": 400,
+    "url_suffix": "/sapi/v1/capital/withdraw/apply"
+  },
+  "body": {
+    "code": -1102,
+    "msg": "Mandatory parameter 'amount' was not sent, was empty/null, or malformed."
+  }
+}

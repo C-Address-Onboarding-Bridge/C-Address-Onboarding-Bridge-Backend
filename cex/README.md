@@ -146,9 +146,63 @@ Failure semantics match the other adapters: a non-zero `retCode` maps to
 `cex/adapters.ts` exports `adapterWithdrawalHandlers` (binance, coinbase,
 kraken, okx, bybit, generic) and `adapterStatusHandlers` (okx, bybit). Use
 `registerDefaultAdapters(router, configs)` to register every built-in adapter
-on a `WithdrawalRouter`. The OKX and Bybit adapters are covered by
-recorded-fixture tests (`cex/adapters.recorded.test.ts` replaying responses
-captured under `cex/fixtures/`).
+on a `WithdrawalRouter`. All adapters are covered by recorded-fixture tests
+(`cex/adapters.recorded.test.ts`) that replay sanitized responses stored under
+`cex/fixtures/`.
+
+### Refreshing recorded fixtures
+
+Fixtures under `cex/fixtures/<exchange>/<name>.json` are sanitized snapshots
+of real exchange responses with no credentials embedded. To refresh them:
+
+1. Make a real API call against the exchange's sandbox environment.
+2. Copy the HTTP status code into `http.status` and the response body into `body`.
+3. Set `http.url_suffix` to the path segment that uniquely identifies the endpoint
+   (e.g. `/api/v5/asset/withdrawal`).
+4. Remove all fields that contain credentials, real wallet addresses, or PII.
+   Replace amounts and IDs with clearly fake values (`1234567`, `bridge-abc`, etc.).
+5. Run `vitest run` in the `cex/` directory to confirm the fixture is replayed correctly.
+
+No live network calls are needed to run the test suite — the recorded fixtures
+are the source of truth for adapter parsing and signing behaviour.
+
+### Per-exchange rate limiting (#1233)
+
+`cex/rate-limiter.ts` exports `ExchangeRateLimiter`, a token-bucket limiter
+keyed by `(exchange, credentialKey)`. Pass an optional Redis client to share
+state across worker processes. Rate limits default to each exchange's
+documented API specification and can be overridden per-instance.
+
+```ts
+import { ExchangeRateLimiter } from './rate-limiter';
+
+const limiter = new ExchangeRateLimiter(redisClient);
+await limiter.acquire('okx', config.apiKey!);
+// safe to call the exchange now
+```
+
+Throttling metrics (count and total wait time per bucket) are available via
+`limiter.getMetrics()` for Prometheus or any structured logging sink.
+
+### Withdrawal-address whitelist inspection (#1232)
+
+`cex/whitelist.ts` exports `checkWithdrawalWhitelist(exchange, addresses, config)`,
+a read-only operation that checks whether a given set of addresses is
+pre-whitelisted on the exchange. OKX exposes an API for this;
+Bybit, Binance, Coinbase, and Kraken do not, and return `supported: false`
+so callers can direct the operator to the exchange's web UI instead.
+
+```ts
+import { checkWithdrawalWhitelist } from './whitelist';
+
+const result = await checkWithdrawalWhitelist('okx', ['G...'], config);
+if (!result.supported) {
+  // Exchange has no API — instruct operator to check manually.
+}
+for (const entry of result.entries) {
+  console.log(entry.address, entry.whitelisted ? 'OK' : 'NOT WHITELISTED');
+}
+```
 
 ### Ambiguous-withdrawal reconciliation (#1234)
 
