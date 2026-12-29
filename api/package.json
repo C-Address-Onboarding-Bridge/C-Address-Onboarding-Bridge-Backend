@@ -56,7 +56,7 @@
     "zod": "^3.22.4"
   },
   "devDependencies": {
-    "@testcontainers/postgresql": "^11.14.0",
+    "@testcontainers/postgresql": "^12.2.3",
     "@testcontainers/redis": "^11.14.0",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.17",
